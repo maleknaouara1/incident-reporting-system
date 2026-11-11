@@ -15,4 +15,10 @@ public class EmailIntakeSettings
     public IncidentCategory DefaultCategory { get; set; } = IncidentCategory.Other;
 
     public IncidentPriority DefaultPriority { get; set; } = IncidentPriority.Medium;
+
+    // Give email-reported incidents to the least busy Engineer of the right category
+    public bool AutoAssign { get; set; } = true;
+
+    // Email the assigned Engineer, and acknowledge registered senders
+    public bool SendNotifications { get; set; } = true;
 }

@@ -48,6 +48,9 @@ public class IncidentServiceTests
 
         public Task<bool> AnyWithRoleAsync(UserRole role, CancellationToken cancellationToken = default) =>
             Task.FromResult(Users.Exists(u => u.Role == role));
+
+        public Task SetSpecialtiesAsync(Guid userId, IReadOnlyCollection<IncidentCategory> categories, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 
     private class MockIncidentRepository : IIncidentRepository
@@ -89,6 +92,9 @@ public class IncidentServiceTests
         {
             return Task.FromResult<Incident?>(null);
         }
+
+        public Task<Dictionary<Guid, int>> GetOpenAssignmentCountsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Dictionary<Guid, int>());
     }
 
     private class MockN8nService : IN8nService

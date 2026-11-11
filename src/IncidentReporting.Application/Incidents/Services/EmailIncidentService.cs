@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using IncidentReporting.Application.Common.Interfaces;
 using IncidentReporting.Application.Common.Interfaces.Repositories;
 using IncidentReporting.Application.Common.Models;
 using IncidentReporting.Application.Common.Settings;
@@ -19,6 +20,8 @@ public class EmailIncidentService : IEmailIncidentService
     private readonly IIncidentRepository _incidentRepository;
     private readonly IUserRepository _userRepository;
     private readonly EmailIntakeSettings _settings;
+    private readonly IEmailSender _emailSender;
+    private readonly FrontendSettings _frontendSettings;
     private readonly ILogger<EmailIncidentService> _logger;
 
     public EmailIncidentService(
@@ -26,12 +29,16 @@ public class EmailIncidentService : IEmailIncidentService
         IIncidentRepository incidentRepository,
         IUserRepository userRepository,
         IOptions<EmailIntakeSettings> settings,
+        IEmailSender emailSender,
+        IOptions<FrontendSettings> frontendSettings,
         ILogger<EmailIncidentService> logger)
     {
         _incidentService = incidentService;
         _incidentRepository = incidentRepository;
         _userRepository = userRepository;
         _settings = settings.Value;
+        _emailSender = emailSender;
+        _frontendSettings = frontendSettings.Value;
         _logger = logger;
     }
 
@@ -83,9 +90,10 @@ public class EmailIncidentService : IEmailIncidentService
 
         var context = new IncidentCreationContext(creatorResult.Data, IncidentSource.Email, messageId, request.AiAnalysis);
 
+        ApiResponse<IncidentDto> created;
         try
         {
-            return await _incidentService.CreateAsync(createRequest, context, cancellationToken);
+            created = await _incidentService.CreateAsync(createRequest, context, cancellationToken);
         }
         catch (DuplicateIncidentSourceMessageIdException)
         {
@@ -101,6 +109,84 @@ public class EmailIncidentService : IEmailIncidentService
                 Message = "Failed to process duplicate email.",
                 Errors = new List<string> { "A conflicting incident could not be resolved." }
             };
+        }
+
+        if (!created.Success || created.Data is null)
+            return created;
+
+        var incident = created;
+        if (_settings.AutoAssign)
+        {
+            var assigned = await _incidentService.AutoAssignAsync(created.Data.Id, cancellationToken);
+            if (assigned.Success && assigned.Data is not null)
+                incident = assigned;
+        }
+
+        if (_settings.SendNotifications)
+        {
+            var senderIsRegistered = creatorResult.Data != _settings.SystemUserId;
+            await NotifyAsync(incident.Data!, senderIsRegistered ? from : null, cancellationToken);
+        }
+
+        return incident;
+    }
+
+    // Best effort: a mail server problem must never lose the incident that was just created
+    private async Task NotifyAsync(IncidentDto incident, string? registeredSender, CancellationToken cancellationToken)
+    {
+        var link = $"{_frontendSettings.BaseUrl.TrimEnd('/')}/incidents/{incident.Id}";
+        var reference = incident.Id.ToString()[..8];
+
+        if (incident.AssignedToUserId is Guid assigneeId)
+        {
+            var assignee = await _userRepository.GetByIdAsync(assigneeId, cancellationToken);
+            if (assignee is not null)
+            {
+                await TrySendAsync(
+                    assignee.Email,
+                    $"[Incident #{reference}] New {incident.Priority} {incident.Category} incident assigned to you",
+                    string.Join(Environment.NewLine,
+                        $"Hello {assignee.FullName},",
+                        "",
+                        "A new incident reported by email was assigned to you automatically.",
+                        "",
+                        $"Title: {incident.Title}",
+                        $"Category: {incident.Category}",
+                        $"Priority: {incident.Priority}",
+                        "",
+                        $"Open it: {link}"),
+                    cancellationToken);
+            }
+        }
+
+        if (registeredSender is not null)
+        {
+            var handling = incident.AssignedToUserId is null
+                ? "It will be assigned to an engineer shortly."
+                : $"It was assigned to the {incident.Category} team.";
+
+            await TrySendAsync(
+                registeredSender,
+                $"[Incident #{reference}] We received your report: {incident.Title}",
+                string.Join(Environment.NewLine,
+                    "Hello,",
+                    "",
+                    $"Your email was registered as incident #{reference} ({incident.Category}, {incident.Priority} priority). {handling}",
+                    "",
+                    $"Follow it here: {link}"),
+                cancellationToken);
+        }
+    }
+
+    private async Task TrySendAsync(string to, string subject, string body, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _emailSender.SendAsync(to, subject, body, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Could not send the incident notification \"{Subject}\".", subject);
         }
     }
 

@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using IncidentReporting.Application.Common.Interfaces.Repositories;
 using IncidentReporting.Application.Incidents.Dtos;
 using IncidentReporting.Domain.Entities;
+using IncidentReporting.Domain.Enums;
 using IncidentReporting.Domain.Exceptions;
 using IncidentReporting.Infrastructure.Data;
 using Microsoft.Data.SqlClient;
@@ -156,5 +157,16 @@ public async Task<Incident?> GetBySourceMessageIdAsync(
 {
     return await _context.Incidents
         .FirstOrDefaultAsync(x => x.SourceMessageId == sourceMessageId, cancellationToken);
+}
+
+public async Task<Dictionary<Guid, int>> GetOpenAssignmentCountsAsync(
+    CancellationToken cancellationToken = default)
+{
+    return await _context.Incidents
+        .Where(x => x.AssignedToUserId != null
+            && (x.Status == IncidentStatus.Assigned || x.Status == IncidentStatus.InProgress))
+        .GroupBy(x => x.AssignedToUserId!.Value)
+        .Select(group => new { UserId = group.Key, Count = group.Count() })
+        .ToDictionaryAsync(x => x.UserId, x => x.Count, cancellationToken);
 }
 }

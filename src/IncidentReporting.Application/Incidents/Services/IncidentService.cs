@@ -5,6 +5,7 @@ using IncidentReporting.Domain.Entities;
 using IncidentReporting.Domain.Enums;
 using IncidentReporting.Application.Common.Interfaces;
 using IncidentReporting.Application.AI;
+using IncidentReporting.Application.Incidents.Assignment;
 namespace IncidentReporting.Application.Incidents.Services;
 
 public class IncidentService : IIncidentService
@@ -217,6 +218,82 @@ public async Task<ApiResponse<IncidentDto>> AssignAsync(
         Data = assignedDto
     };
 }
+public async Task<ApiResponse<IncidentDto>> AutoAssignAsync(
+    Guid incidentId,
+    CancellationToken cancellationToken = default)
+{
+    var incident = await _incidentRepository.GetByIdAsync(incidentId, cancellationToken);
+
+    if (incident is null)
+    {
+        return new ApiResponse<IncidentDto>
+        {
+            Success = false,
+            Message = "Incident not found.",
+            Errors = new List<string> { "No incident exists with the provided id." }
+        };
+    }
+
+    // Never override a human decision or touch a finished incident
+    if (incident.AssignedToUserId is not null || incident.Status is IncidentStatus.Resolved or IncidentStatus.Closed)
+    {
+        return new ApiResponse<IncidentDto>
+        {
+            Success = true,
+            Message = "Incident already assigned; auto-assignment skipped.",
+            Data = MapToDto(incident)
+        };
+    }
+
+    var users = await _userRepository.GetAllAsync(cancellationToken);
+    var workload = await _incidentRepository.GetOpenAssignmentCountsAsync(cancellationToken);
+    var choice = AssigneeSelector.Choose(users, incident.Category, workload);
+
+    if (choice is null)
+    {
+        return new ApiResponse<IncidentDto>
+        {
+            Success = true,
+            Message = "No active Engineer available; the incident stays unassigned.",
+            Data = MapToDto(incident)
+        };
+    }
+
+    var assignee = choice.User;
+    var reason = choice.IsSpecialist
+        ? $"{incident.Category} specialist"
+        : $"no {incident.Category} specialist, least busy Engineer";
+
+    incident.AssignedToUserId = assignee.Id;
+    if (incident.Status == IncidentStatus.New)
+        incident.Status = IncidentStatus.Assigned;
+    incident.UpdatedAtUtc = DateTime.UtcNow;
+
+    incident.Histories.Add(new IncidentHistory
+    {
+        Id = Guid.NewGuid(),
+        IncidentId = incident.Id,
+        Action = IncidentHistoryAction.Assigned,
+        Description = $"Auto-assigned to {assignee.FullName} ({reason}, {choice.OpenIncidents} open incident(s)).",
+        NewValue = assignee.Id.ToString(),
+        // No person made this decision
+        ChangedByUserId = null,
+        CreatedAtUtc = DateTime.UtcNow
+    });
+
+    await _incidentRepository.UpdateAsync(incident, cancellationToken);
+
+    var assignedDto = MapToDto(incident);
+    await _n8nService.NotifyIncidentAssignedAsync(assignedDto, cancellationToken);
+
+    return new ApiResponse<IncidentDto>
+    {
+        Success = true,
+        Message = $"Incident auto-assigned to {assignee.FullName}.",
+        Data = assignedDto
+    };
+}
+
 public async Task<ApiResponse<IncidentDto>> UpdateStatusAsync(
     Guid incidentId,
     UpdateIncidentStatusRequest request,

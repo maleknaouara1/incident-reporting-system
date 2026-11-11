@@ -40,6 +40,7 @@ public class EmailIncidentServiceTests
     {
         private readonly List<Incident> _incidents = new();
         public int AddCount { get; private set; }
+        public IReadOnlyList<Incident> Incidents => _incidents;
 
         public Task<Incident> AddAsync(Incident incident, CancellationToken cancellationToken = default)
         {
@@ -77,20 +78,28 @@ public class EmailIncidentServiceTests
         {
             return Task.FromResult(_incidents.FirstOrDefault(x => x.SourceMessageId == sourceMessageId));
         }
+
+        public Task<Dictionary<Guid, int>> GetOpenAssignmentCountsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Dictionary<Guid, int>());
     }
 
     private class StubUserRepository : IUserRepository
     {
         public ApplicationUser? SystemUser { get; set; }
 
+        // Registered people besides the system user (senders, Engineers)
+        public List<ApplicationUser> People { get; } = new();
+
+        private IEnumerable<ApplicationUser> Everyone => SystemUser is null ? People : People.Prepend(SystemUser);
+
         public Task<ApplicationUser?> GetByEmailAsync(string email, CancellationToken cancellationToken = default)
         {
-            return Task.FromResult<ApplicationUser?>(null);
+            return Task.FromResult(People.FirstOrDefault(u => u.Email == email));
         }
 
         public Task<ApplicationUser?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(SystemUser is not null && SystemUser.Id == id ? SystemUser : null);
+            return Task.FromResult(Everyone.FirstOrDefault(u => u.Id == id));
         }
 
         public Task<ApplicationUser> AddAsync(ApplicationUser user, CancellationToken cancellationToken = default)
@@ -105,12 +114,26 @@ public class EmailIncidentServiceTests
 
         public Task<List<ApplicationUser>> GetAllAsync(CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(SystemUser is not null ? new List<ApplicationUser> { SystemUser } : new List<ApplicationUser>());
+            return Task.FromResult(Everyone.ToList());
         }
 
         public Task<bool> AnyWithRoleAsync(UserRole role, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(SystemUser is not null && SystemUser.Role == role);
+        }
+
+        public Task SetSpecialtiesAsync(Guid userId, IReadOnlyCollection<IncidentCategory> categories, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+
+    private class CapturingEmailSender : IEmailSender
+    {
+        public List<(string To, string Subject, string Body)> Sent { get; } = new();
+
+        public Task SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken = default)
+        {
+            Sent.Add((toEmail, subject, body));
+            return Task.CompletedTask;
         }
     }
 
@@ -134,7 +157,9 @@ public class EmailIncidentServiceTests
             Task.CompletedTask;
     }
 
-    private static (EmailIncidentService Service, CountingAiIncidentAnalyzer Analyzer, InMemoryIncidentRepository Repository) CreateService()
+    private static (EmailIncidentService Service, CountingAiIncidentAnalyzer Analyzer, InMemoryIncidentRepository Repository) CreateService(
+        IEnumerable<ApplicationUser>? people = null,
+        CapturingEmailSender? emailSender = null)
     {
         var systemUserId = Guid.NewGuid();
         var analyzer = new CountingAiIncidentAnalyzer();
@@ -143,7 +168,8 @@ public class EmailIncidentServiceTests
         {
             SystemUser = new ApplicationUser { Id = systemUserId, Email = "system@intake.local", FullName = "System", IsActive = true }
         };
-        var incidentService = new IncidentService(repository, new StubCurrentUserService(), analyzer, new NoOpN8nService(), new StubUserRepository());
+        users.People.AddRange(people ?? Enumerable.Empty<ApplicationUser>());
+        var incidentService = new IncidentService(repository, new StubCurrentUserService(), analyzer, new NoOpN8nService(), users);
         var settings = Options.Create(new EmailIntakeSettings
         {
             IsEnabled = true,
@@ -153,7 +179,11 @@ public class EmailIncidentServiceTests
             DefaultPriority = IncidentPriority.Medium
         });
 
-        var service = new EmailIncidentService(incidentService, repository, users, settings, NullLogger<EmailIncidentService>.Instance);
+        var service = new EmailIncidentService(
+            incidentService, repository, users, settings,
+            emailSender ?? new CapturingEmailSender(),
+            Options.Create(new FrontendSettings { BaseUrl = "https://app.example.test" }),
+            NullLogger<EmailIncidentService>.Instance);
         return (service, analyzer, repository);
     }
 
@@ -223,5 +253,69 @@ public class EmailIncidentServiceTests
         Assert.Equal(first.Data!.Id, second.Data!.Id);
         Assert.Equal(1, repository.AddCount);
         Assert.Equal(0, analyzer.CallCount);
+    }
+
+    private static ApplicationUser Engineer(string name, params IncidentCategory[] specialties)
+    {
+        var id = Guid.NewGuid();
+        return new ApplicationUser
+        {
+            Id = id,
+            FullName = name,
+            Email = $"{name.Replace(' ', '.').ToLowerInvariant()}@example.com",
+            Role = UserRole.Engineer,
+            IsActive = true,
+            Specialties = specialties.Select(c => new EngineerSpecialty { UserId = id, Category = c }).ToList()
+        };
+    }
+
+    [Fact]
+    public async Task CreateFromEmailAsync_AutoAssignsTheMatchingSpecialist_AndNotifies()
+    {
+        var dbExpert = Engineer("Dana Database", IncidentCategory.Database);
+        var netExpert = Engineer("Nick Network", IncidentCategory.Network);
+        var reporter = new ApplicationUser { Id = Guid.NewGuid(), FullName = "Rita", Email = "reporter@example.com", Role = UserRole.Reporter, IsActive = true };
+        var mail = new CapturingEmailSender();
+        var (service, _, repository) = CreateService(new[] { dbExpert, netExpert, reporter }, mail);
+
+        var response = await service.CreateFromEmailAsync(ValidRequest());
+
+        Assert.True(response.Success);
+        Assert.Equal(dbExpert.Id, response.Data!.AssignedToUserId);
+        Assert.Equal(IncidentStatus.Assigned, response.Data.Status);
+
+        var history = repository.Incidents.Single().Histories.Single(h => h.Action == IncidentHistoryAction.Assigned);
+        Assert.Null(history.ChangedByUserId);
+        Assert.Contains("Auto-assigned to Dana Database", history.Description);
+
+        Assert.Contains(mail.Sent, m => m.To == dbExpert.Email && m.Subject.Contains("assigned to you"));
+        Assert.Contains(mail.Sent, m => m.To == "reporter@example.com" && m.Subject.Contains("We received your report"));
+        Assert.Contains(mail.Sent, m => m.Body.Contains("https://app.example.test/incidents/"));
+    }
+
+    [Fact]
+    public async Task CreateFromEmailAsync_DoesNotAcknowledgeUnknownSenders()
+    {
+        var mail = new CapturingEmailSender();
+        var (service, _, _) = CreateService(new[] { Engineer("Eve Engineer") }, mail);
+
+        var response = await service.CreateFromEmailAsync(ValidRequest());
+
+        Assert.True(response.Success);
+        // The Engineer is told, but nothing goes back to an address that has no account
+        Assert.DoesNotContain(mail.Sent, m => m.To == "reporter@example.com");
+        Assert.Single(mail.Sent);
+    }
+
+    [Fact]
+    public async Task CreateFromEmailAsync_WithoutEngineers_LeavesTheIncidentUnassigned()
+    {
+        var (service, _, _) = CreateService();
+
+        var response = await service.CreateFromEmailAsync(ValidRequest());
+
+        Assert.True(response.Success);
+        Assert.Null(response.Data!.AssignedToUserId);
+        Assert.Equal(IncidentStatus.New, response.Data.Status);
     }
 }

@@ -164,14 +164,15 @@ builder.Services.AddScoped<IEmailSender>(provider =>
 });
 
 builder.Services.Configure<AiSettings>(builder.Configuration.GetSection(AiSettings.SectionName));
-builder.Services.AddScoped<MockAiIncidentAnalyzer>();
+// Keyword triage: the analyzer without an AI key, and the fallback when the AI call fails
+builder.Services.AddScoped<RuleBasedIncidentAnalyzer>();
 builder.Services.AddHttpClient<OpenAiIncidentAnalyzer>();
 
 builder.Services.AddScoped<IAiIncidentAnalyzer>(provider =>
 {
     var settings = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiSettings>>().Value;
     return settings.IsMockEnabled
-        ? provider.GetRequiredService<MockAiIncidentAnalyzer>()
+        ? provider.GetRequiredService<RuleBasedIncidentAnalyzer>()
         : provider.GetRequiredService<OpenAiIncidentAnalyzer>();
 });
 builder.Services.Configure<N8nSettings>(builder.Configuration.GetSection(N8nSettings.SectionName));

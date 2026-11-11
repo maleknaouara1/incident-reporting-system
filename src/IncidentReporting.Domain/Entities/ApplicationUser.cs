@@ -21,4 +21,6 @@ public class ApplicationUser
     public int FailedLoginAttempts { get; set; }
 
     public DateTime? LockoutEndUtc { get; set; }
+
+    public List<EngineerSpecialty> Specialties { get; set; } = new();
 }

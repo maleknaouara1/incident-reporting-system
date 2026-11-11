@@ -17,7 +17,7 @@ namespace IncidentReporting.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.7")
+                .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -63,6 +63,21 @@ namespace IncidentReporting.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("Users", (string)null);
+                });
+
+            modelBuilder.Entity("IncidentReporting.Domain.Entities.EngineerSpecialty", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Category")
+                        .HasColumnType("int");
+
+                    b.HasKey("UserId", "Category");
+
+                    b.HasIndex("Category");
+
+                    b.ToTable("EngineerSpecialties", (string)null);
                 });
 
             modelBuilder.Entity("IncidentReporting.Domain.Entities.Incident", b =>
@@ -304,6 +319,15 @@ namespace IncidentReporting.Infrastructure.Migrations
                     b.ToTable("RefreshTokens", (string)null);
                 });
 
+            modelBuilder.Entity("IncidentReporting.Domain.Entities.EngineerSpecialty", b =>
+                {
+                    b.HasOne("IncidentReporting.Domain.Entities.ApplicationUser", null)
+                        .WithMany("Specialties")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("IncidentReporting.Domain.Entities.IncidentAttachment", b =>
                 {
                     b.HasOne("IncidentReporting.Domain.Entities.Incident", "Incident")
@@ -333,6 +357,11 @@ namespace IncidentReporting.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Incident");
+                });
+
+            modelBuilder.Entity("IncidentReporting.Domain.Entities.ApplicationUser", b =>
+                {
+                    b.Navigation("Specialties");
                 });
 
             modelBuilder.Entity("IncidentReporting.Domain.Entities.Incident", b =>
