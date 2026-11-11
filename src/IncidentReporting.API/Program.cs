@@ -28,6 +28,7 @@ using IncidentReporting.Application.Incidents.Attachments;
 using IncidentReporting.Infrastructure.Email;
 using IncidentReporting.Infrastructure.Storage;
 using Microsoft.AspNetCore.HttpOverrides;
+using IncidentReporting.Application.Incidents.Mailbox;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -179,6 +180,12 @@ builder.Services.Configure<N8nSettings>(builder.Configuration.GetSection(N8nSett
 builder.Services.AddHttpClient<IN8nService, N8nService>();
 builder.Services.Configure<EmailIntakeSettings>(builder.Configuration.GetSection(EmailIntakeSettings.SectionName));
 builder.Services.AddScoped<IEmailIncidentService, EmailIncidentService>();
+
+// Reads the incident mailbox and turns incident emails into auto-assigned incidents
+builder.Services.Configure<MailboxSettings>(builder.Configuration.GetSection(MailboxSettings.SectionName));
+builder.Services.AddScoped<IMailboxClient, ImapMailboxClient>();
+builder.Services.AddScoped<MailboxIntakeProcessor>();
+builder.Services.AddHostedService<MailboxPollingService>();
 builder.Services.AddScoped<EmailIntakeApiKeyFilter>();
 builder.Services.AddFluentValidationAutoValidation();
 builder.Services.AddValidatorsFromAssemblyContaining<CreateIncidentRequestValidator>();
