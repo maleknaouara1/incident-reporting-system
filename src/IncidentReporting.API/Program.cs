@@ -184,6 +184,7 @@ builder.Services.AddScoped<IEmailIncidentService, EmailIncidentService>();
 // Reads the incident mailbox and turns incident emails into auto-assigned incidents
 builder.Services.Configure<MailboxSettings>(builder.Configuration.GetSection(MailboxSettings.SectionName));
 builder.Services.AddScoped<IMailboxClient, ImapMailboxClient>();
+builder.Services.AddSingleton<MailboxIntakeState>();
 builder.Services.AddScoped<MailboxIntakeProcessor>();
 builder.Services.AddHostedService<MailboxPollingService>();
 builder.Services.AddScoped<EmailIntakeApiKeyFilter>();

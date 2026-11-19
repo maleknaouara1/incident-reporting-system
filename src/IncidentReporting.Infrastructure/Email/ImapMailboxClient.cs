@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using IncidentReporting.Application.Common.Settings;
 using IncidentReporting.Application.Incidents.Mailbox;
@@ -23,6 +24,7 @@ public class ImapMailboxClient : IMailboxClient
     public async Task<IReadOnlyList<InboundEmail>> FetchUnreadAsync(
         DateTime sinceUtc,
         int maxMessages,
+        IReadOnlySet<string> excludeIds,
         CancellationToken cancellationToken = default)
     {
         using var client = await ConnectAsync(cancellationToken);
@@ -40,6 +42,9 @@ public class ImapMailboxClient : IMailboxClient
         {
             if (emails.Count >= maxMessages)
                 break;
+
+            if (excludeIds.Contains(uid.Id.ToString()))
+                continue;
 
             var message = await folder.GetMessageAsync(uid, cancellationToken);
             if (message.Date.UtcDateTime < sinceUtc)
@@ -73,7 +78,8 @@ public class ImapMailboxClient : IMailboxClient
         try
         {
             var security = _settings.UseSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable;
-            await client.ConnectAsync(_settings.Host, _settings.Port, security, cancellationToken);
+            var socket = await OpenSocketAsync(cancellationToken);
+            await client.ConnectAsync(socket, _settings.Host, _settings.Port, security, cancellationToken);
             await client.AuthenticateAsync(_settings.Username, _settings.Password, cancellationToken);
             return client;
         }
@@ -82,6 +88,33 @@ public class ImapMailboxClient : IMailboxClient
             client.Dispose();
             throw;
         }
+    }
+
+    // Tries IPv4 addresses first, then the others: on networks without IPv6 routing an AAAA
+    // answer otherwise fails with "network unreachable"
+    private async Task<Socket> OpenSocketAsync(CancellationToken cancellationToken)
+    {
+        var addresses = (await Dns.GetHostAddressesAsync(_settings.Host, cancellationToken))
+            .OrderBy(address => address.AddressFamily == AddressFamily.InterNetwork ? 0 : 1)
+            .ToList();
+
+        SocketException? lastError = null;
+        foreach (var address in addresses)
+        {
+            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+            try
+            {
+                await socket.ConnectAsync(address, _settings.Port, cancellationToken);
+                return socket;
+            }
+            catch (SocketException ex)
+            {
+                socket.Dispose();
+                lastError = ex;
+            }
+        }
+
+        throw lastError ?? new SocketException((int)SocketError.HostNotFound);
     }
 
     public static InboundEmail ToInboundEmail(MimeMessage message, string id)

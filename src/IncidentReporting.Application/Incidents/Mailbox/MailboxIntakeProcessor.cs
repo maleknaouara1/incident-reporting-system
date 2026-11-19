@@ -12,6 +12,8 @@ public sealed record MailboxPollResult(int Fetched, int Created, int Skipped, in
 
 // One polling pass over the incident mailbox: triage each unread email and open an
 // incident (auto-assigned and notified by EmailIncidentService) when it reports a problem.
+// Only emails that became incidents are marked as read; the others are left as they were,
+// so people reading the mailbox still see them.
 public class MailboxIntakeProcessor
 {
     private readonly IMailboxClient _mailbox;
@@ -19,9 +21,11 @@ public class MailboxIntakeProcessor
     private readonly IEmailIncidentService _emailIncidentService;
     private readonly IUserRepository _userRepository;
     private readonly MailboxSettings _settings;
+    private readonly MailboxIntakeState _state;
     private readonly ILogger<MailboxIntakeProcessor> _logger;
 
     public MailboxIntakeProcessor(
+        MailboxIntakeState state,
         IMailboxClient mailbox,
         IAiIncidentAnalyzer analyzer,
         IEmailIncidentService emailIncidentService,
@@ -34,13 +38,15 @@ public class MailboxIntakeProcessor
         _emailIncidentService = emailIncidentService;
         _userRepository = userRepository;
         _settings = settings.Value;
+        _state = state;
         _logger = logger;
     }
 
     public async Task<MailboxPollResult> ProcessAsync(DateTime sinceUtc, CancellationToken cancellationToken = default)
     {
-        var emails = await _mailbox.FetchUnreadAsync(sinceUtc, _settings.MaxMessagesPerPoll, cancellationToken);
-        var handled = new List<string>();
+        var emails = await _mailbox.FetchUnreadAsync(
+            sinceUtc, _settings.MaxMessagesPerPoll, _state.HandledIds, cancellationToken);
+        var opened = new List<string>();
         int created = 0, skipped = 0, failed = 0;
 
         foreach (var email in emails)
@@ -48,11 +54,16 @@ public class MailboxIntakeProcessor
             try
             {
                 if (await HandleAsync(email, cancellationToken))
+                {
                     created++;
+                    opened.Add(email.Id);
+                }
                 else
+                {
                     skipped++;
+                }
 
-                handled.Add(email.Id);
+                _state.MarkHandled(email.Id);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -62,8 +73,8 @@ public class MailboxIntakeProcessor
             }
         }
 
-        if (handled.Count > 0)
-            await _mailbox.MarkAsReadAsync(handled, cancellationToken);
+        if (opened.Count > 0)
+            await _mailbox.MarkAsReadAsync(opened, cancellationToken);
 
         return new MailboxPollResult(emails.Count, created, skipped, failed);
     }

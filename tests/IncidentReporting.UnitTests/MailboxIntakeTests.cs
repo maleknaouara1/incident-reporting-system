@@ -31,8 +31,13 @@ public class MailboxIntakeTests
         public List<InboundEmail> Unread { get; } = new();
         public List<string> MarkedRead { get; } = new();
 
-        public Task<IReadOnlyList<InboundEmail>> FetchUnreadAsync(DateTime sinceUtc, int maxMessages, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<InboundEmail>>(Unread.Take(maxMessages).ToList());
+        public int FetchCount { get; private set; }
+
+        public Task<IReadOnlyList<InboundEmail>> FetchUnreadAsync(DateTime sinceUtc, int maxMessages, IReadOnlySet<string> excludeIds, CancellationToken cancellationToken = default)
+        {
+            FetchCount++;
+            return Task.FromResult<IReadOnlyList<InboundEmail>>(Unread.Where(e => !excludeIds.Contains(e.Id)).Take(maxMessages).ToList());
+        }
 
         public Task MarkAsReadAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken = default)
         {
@@ -93,6 +98,7 @@ public class MailboxIntakeTests
         }));
 
         var processor = new MailboxIntakeProcessor(
+            new MailboxIntakeState(),
             mailbox,
             new RuleBasedIncidentAnalyzer(),
             intake,
@@ -119,7 +125,7 @@ public class MailboxIntakeTests
     }
 
     [Fact]
-    public async Task SkipsAutomatedSelfSentUnknownAndNonIncidentEmails_ButMarksThemRead()
+    public async Task SkipsAutomatedSelfSentUnknownAndNonIncidentEmails_AndLeavesThemUnread()
     {
         var (processor, mailbox, intake) = Create(registeredSenders: "rita@company.test");
         mailbox.Unread.AddRange(new[]
@@ -134,7 +140,27 @@ public class MailboxIntakeTests
 
         Assert.Equal(new MailboxPollResult(4, 0, 4, 0), result);
         Assert.Empty(intake.Requests);
-        Assert.Equal(new[] { "1", "2", "3", "4" }, mailbox.MarkedRead);
+        // People reading the mailbox still see these as unread
+        Assert.Empty(mailbox.MarkedRead);
+
+        // ...and they are not fetched or analyzed again on the next poll
+        var second = await processor.ProcessAsync(DateTime.UtcNow.AddHours(-1));
+        Assert.Equal(new MailboxPollResult(0, 0, 0, 0), second);
+    }
+
+    [Fact]
+    public async Task RetriesAFailedEmailOnTheNextPoll()
+    {
+        var (processor, mailbox, intake) = Create(registeredSenders: "rita@company.test");
+        intake.Fail = true;
+        mailbox.Unread.Add(Email("1", "rita@company.test", "Réseau en panne", "Le réseau est en panne."));
+        await processor.ProcessAsync(DateTime.UtcNow.AddHours(-1));
+
+        intake.Fail = false;
+        var second = await processor.ProcessAsync(DateTime.UtcNow.AddHours(-1));
+
+        Assert.Equal(new MailboxPollResult(1, 1, 0, 0), second);
+        Assert.Equal(new[] { "1" }, mailbox.MarkedRead);
     }
 
     [Fact]
