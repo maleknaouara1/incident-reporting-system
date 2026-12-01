@@ -131,7 +131,7 @@ public class MailboxIntakeTests
         mailbox.Unread.AddRange(new[]
         {
             Email("1", "rita@company.test", "Out of office", "Server down? I'm away.", automated: true),
-            Email("2", MailboxAddress, "[Incident #1] We received your report", "Server down acknowledged."),
+            Email("2", "rita@company.test", "RE: [Incident #1a2b3c4d] We received your report", "Server still down?"),
             Email("3", "stranger@spam.test", "Urgent: server down", "Click here, server down!"),
             Email("4", "rita@company.test", "Merci", "Merci pour votre aide, tout est parfait.")
         });
@@ -220,5 +220,18 @@ public class MailboxIntakeTests
         message.Headers.Remove(HeaderId.MessageId);
 
         Assert.Equal("imap-uid-7", ImapMailboxClient.ToInboundEmail(message, "7").MessageId);
+    }
+
+    [Fact]
+    public async Task AcceptsIncidentsSentFromTheMailboxAddressItself()
+    {
+        // The mailbox owner can report an incident too; our own notifications are recognised by
+        // their Auto-Submitted header instead
+        var (processor, mailbox, intake) = Create(registeredSenders: MailboxAddress);
+        mailbox.Unread.Add(Email("1", MailboxAddress, "VPN en panne", "Le VPN ne fonctionne plus."));
+
+        await processor.ProcessAsync(DateTime.UtcNow.AddHours(-1));
+
+        Assert.Single(intake.Requests);
     }
 }

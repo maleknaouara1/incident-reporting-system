@@ -13,7 +13,6 @@ public class MailboxSettings
 
     public bool UseSsl { get; set; } = true;
 
-    // Also the mailbox's own address: messages sent from it are ignored (no loops with notifications)
     public string Username { get; set; } = string.Empty;
 
     public string Password { get; set; } = string.Empty;

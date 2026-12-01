@@ -38,6 +38,9 @@ public class SmtpEmailSender : IEmailSender
             IsBodyHtml = false
         };
         message.To.Add(toEmail);
+        // RFC 3834: everything this application sends is machine-generated. Auto-responders and our
+        // own mailbox intake ignore such mail, so notifications can never loop back into incidents.
+        message.Headers.Add("Auto-Submitted", "auto-generated");
 
         try
         {

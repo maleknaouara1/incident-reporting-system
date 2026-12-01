@@ -87,8 +87,10 @@ public class MailboxIntakeProcessor
         if (email.IsAutomated)
             return Skip(email, "automated message (auto-reply, list or newsletter)");
 
-        if (from == _settings.Username.Trim().ToLowerInvariant())
-            return Skip(email, "sent by the incident mailbox itself");
+        // Our notifications carry Auto-Submitted (caught above); replies to them still mention
+        // the incident reference and are follow-ups, not new incidents
+        if (email.Subject.Contains("[Incident #", StringComparison.OrdinalIgnoreCase))
+            return Skip(email, "about an existing incident");
 
         if (!_settings.AllowUnknownSenders)
         {
