@@ -20,6 +20,7 @@ public class UserRepository : IUserRepository
         CancellationToken cancellationToken = default)
     {
         return await _context.Users
+            .Include(x => x.Specialties)
             .FirstOrDefaultAsync(
                 x => x.Email == email,
                 cancellationToken);
@@ -30,6 +31,7 @@ public class UserRepository : IUserRepository
         CancellationToken cancellationToken = default)
     {
         return await _context.Users
+            .Include(x => x.Specialties)
             .FirstOrDefaultAsync(
                 x => x.Id == id,
                 cancellationToken);
@@ -62,6 +64,7 @@ public class UserRepository : IUserRepository
         CancellationToken cancellationToken = default)
     {
         return await _context.Users
+            .Include(x => x.Specialties)
             .OrderBy(x => x.CreatedAtUtc)
             .ToListAsync(cancellationToken);
     }
@@ -72,5 +75,24 @@ public class UserRepository : IUserRepository
     {
         return await _context.Users
             .AnyAsync(x => x.Role == role, cancellationToken);
+    }
+
+    public async Task SetSpecialtiesAsync(
+        Guid userId,
+        IReadOnlyCollection<IncidentCategory> categories,
+        CancellationToken cancellationToken = default)
+    {
+        var existing = await _context.Set<EngineerSpecialty>()
+            .Where(x => x.UserId == userId)
+            .ToListAsync(cancellationToken);
+
+        _context.RemoveRange(existing);
+        _context.AddRange(categories.Distinct().Select(category => new EngineerSpecialty
+        {
+            UserId = userId,
+            Category = category
+        }));
+
+        await _context.SaveChangesAsync(cancellationToken);
     }
 }

@@ -22,6 +22,11 @@ public interface IIncidentService
         Guid incidentId,
         AssignIncidentRequest request,
         CancellationToken cancellationToken = default);
+    // Assigns an unassigned incident to the best Engineer (see AssigneeSelector); no-op otherwise
+    Task<ApiResponse<IncidentDto>> AutoAssignAsync(
+        Guid incidentId,
+        CancellationToken cancellationToken = default);
+
     Task<ApiResponse<IncidentDto>> UpdateStatusAsync(
     Guid incidentId,
     UpdateIncidentStatusRequest request,

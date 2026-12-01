@@ -54,6 +54,9 @@ public class AuthServiceTests
         {
             return Task.FromResult(_users.Any(x => x.Role == role));
         }
+
+        public Task SetSpecialtiesAsync(Guid userId, IReadOnlyCollection<IncidentCategory> categories, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 
     private class InMemoryRefreshTokenRepository : IRefreshTokenRepository

@@ -28,6 +28,7 @@ using IncidentReporting.Application.Incidents.Attachments;
 using IncidentReporting.Infrastructure.Email;
 using IncidentReporting.Infrastructure.Storage;
 using Microsoft.AspNetCore.HttpOverrides;
+using IncidentReporting.Application.Incidents.Mailbox;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -164,20 +165,28 @@ builder.Services.AddScoped<IEmailSender>(provider =>
 });
 
 builder.Services.Configure<AiSettings>(builder.Configuration.GetSection(AiSettings.SectionName));
-builder.Services.AddScoped<MockAiIncidentAnalyzer>();
+// Keyword triage: the analyzer without an AI key, and the fallback when the AI call fails
+builder.Services.AddScoped<RuleBasedIncidentAnalyzer>();
 builder.Services.AddHttpClient<OpenAiIncidentAnalyzer>();
 
 builder.Services.AddScoped<IAiIncidentAnalyzer>(provider =>
 {
     var settings = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiSettings>>().Value;
     return settings.IsMockEnabled
-        ? provider.GetRequiredService<MockAiIncidentAnalyzer>()
+        ? provider.GetRequiredService<RuleBasedIncidentAnalyzer>()
         : provider.GetRequiredService<OpenAiIncidentAnalyzer>();
 });
 builder.Services.Configure<N8nSettings>(builder.Configuration.GetSection(N8nSettings.SectionName));
 builder.Services.AddHttpClient<IN8nService, N8nService>();
 builder.Services.Configure<EmailIntakeSettings>(builder.Configuration.GetSection(EmailIntakeSettings.SectionName));
 builder.Services.AddScoped<IEmailIncidentService, EmailIncidentService>();
+
+// Reads the incident mailbox and turns incident emails into auto-assigned incidents
+builder.Services.Configure<MailboxSettings>(builder.Configuration.GetSection(MailboxSettings.SectionName));
+builder.Services.AddScoped<IMailboxClient, ImapMailboxClient>();
+builder.Services.AddSingleton<MailboxIntakeState>();
+builder.Services.AddScoped<MailboxIntakeProcessor>();
+builder.Services.AddHostedService<MailboxPollingService>();
 builder.Services.AddScoped<EmailIntakeApiKeyFilter>();
 builder.Services.AddFluentValidationAutoValidation();
 builder.Services.AddValidatorsFromAssemblyContaining<CreateIncidentRequestValidator>();

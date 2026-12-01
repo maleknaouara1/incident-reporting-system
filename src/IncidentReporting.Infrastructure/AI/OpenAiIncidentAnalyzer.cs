@@ -16,20 +16,26 @@ public class OpenAiIncidentAnalyzer : IAiIncidentAnalyzer
     private readonly HttpClient _httpClient;
     private readonly AiSettings _settings;
     private readonly ILogger<OpenAiIncidentAnalyzer> _logger;
+    private readonly RuleBasedIncidentAnalyzer _fallback;
 
-    public OpenAiIncidentAnalyzer(HttpClient httpClient, IOptions<AiSettings> settings, ILogger<OpenAiIncidentAnalyzer> logger)
+    public OpenAiIncidentAnalyzer(
+        HttpClient httpClient,
+        IOptions<AiSettings> settings,
+        ILogger<OpenAiIncidentAnalyzer> logger,
+        RuleBasedIncidentAnalyzer fallback)
     {
         _httpClient = httpClient;
         _settings = settings.Value;
         _logger = logger;
+        _fallback = fallback;
     }
 
     public async Task<AiAnalysisResultDto> AnalyzeIncidentAsync(string title, string description, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_settings.ApiKey))
         {
-            _logger.LogWarning("OpenAI ApiKey is not configured. Falling back to basic mock response.");
-            return GetFallbackResult();
+            _logger.LogWarning("OpenAI ApiKey is not configured. Falling back to rule-based triage.");
+            return await _fallback.AnalyzeIncidentAsync(title, description, cancellationToken);
         }
 
         try
@@ -39,6 +45,7 @@ public class OpenAiIncidentAnalyzer : IAiIncidentAnalyzer
 
             var systemPrompt = @"You are an AI Incident Analyzer. Analyze the title and description of the incident and output a valid JSON object matching the following structure. Do NOT wrap the JSON in markdown code blocks or backticks.
 {
+  ""isIncident"": true,
   ""summary"": ""A concise 1-2 sentence summary of the issue."",
   ""suggestedCategory"": 1,
   ""suggestedPriority"": 2,
@@ -48,6 +55,8 @@ public class OpenAiIncidentAnalyzer : IAiIncidentAnalyzer
 }
 
 Note:
+isIncident is false when the text does not report a problem (thanks, newsletters, auto-replies, questions without a fault).
+The text may be in French or English.
 For suggestedCategory, use the enum integer value:
 1 = Infrastructure, 2 = Network, 3 = Security, 4 = Application, 5 = Database, 6 = Access, 99 = Other
 
@@ -74,7 +83,7 @@ For suggestedPriority, use the enum integer value:
             {
                 var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
                 _logger.LogError("OpenAI API call failed. Status: {StatusCode}. Response: {Response}", response.StatusCode, errorContent);
-                return GetFallbackResult();
+                return await _fallback.AnalyzeIncidentAsync(title, description, cancellationToken);
             }
 
             var openAiResponse = await response.Content.ReadFromJsonAsync<OpenAiChatResponse>(cancellationToken: cancellationToken);
@@ -83,7 +92,7 @@ For suggestedPriority, use the enum integer value:
             if (string.IsNullOrWhiteSpace(content))
             {
                 _logger.LogWarning("OpenAI returned an empty content response.");
-                return GetFallbackResult();
+                return await _fallback.AnalyzeIncidentAsync(title, description, cancellationToken);
             }
 
             var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
@@ -93,6 +102,7 @@ For suggestedPriority, use the enum integer value:
             {
                 return new AiAnalysisResultDto
                 {
+                    IsIncident = parsedResult.IsIncident,
                     Summary = parsedResult.Summary,
                     SuggestedCategory = Enum.IsDefined(typeof(IncidentCategory), parsedResult.SuggestedCategory) ? (IncidentCategory)parsedResult.SuggestedCategory : IncidentCategory.Other,
                     SuggestedPriority = Enum.IsDefined(typeof(IncidentPriority), parsedResult.SuggestedPriority) ? (IncidentPriority)parsedResult.SuggestedPriority : IncidentPriority.Low,
@@ -102,25 +112,13 @@ For suggestedPriority, use the enum integer value:
                 };
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Error calling OpenAI endpoint for incident analysis.");
         }
 
-        return GetFallbackResult();
-    }
-
-    private static AiAnalysisResultDto GetFallbackResult()
-    {
-        return new AiAnalysisResultDto
-        {
-            Summary = "Fallback Summary: The AI service could not process the request.",
-            SuggestedCategory = IncidentCategory.Other,
-            SuggestedPriority = IncidentPriority.Low,
-            Sentiment = "Neutral",
-            KeyPhrases = new List<string> { "fallback" },
-            IsUrgent = false
-        };
+        // Unparseable or failed AI answer: keyword triage is better than a blank result
+        return await _fallback.AnalyzeIncidentAsync(title, description, cancellationToken);
     }
 
     private class OpenAiChatResponse
@@ -143,6 +141,7 @@ For suggestedPriority, use the enum integer value:
 
     private class OpenAiAnalysisOutput
     {
+        public bool IsIncident { get; set; } = true;
         public string Summary { get; set; } = string.Empty;
         public int SuggestedCategory { get; set; }
         public int SuggestedPriority { get; set; }

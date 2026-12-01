@@ -38,5 +38,10 @@ public class ApplicationUserConfiguration : IEntityTypeConfiguration<Application
 
         builder.Property(x => x.CreatedAtUtc)
             .IsRequired();
+
+        builder.HasMany(x => x.Specialties)
+            .WithOne()
+            .HasForeignKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

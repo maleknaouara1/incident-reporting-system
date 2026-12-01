@@ -27,4 +27,10 @@ public interface IUserRepository
     Task<bool> AnyWithRoleAsync(
         UserRole role,
         CancellationToken cancellationToken = default);
+
+    // Replaces the categories an Engineer handles
+    Task SetSpecialtiesAsync(
+        Guid userId,
+        IReadOnlyCollection<IncidentCategory> categories,
+        CancellationToken cancellationToken = default);
 }

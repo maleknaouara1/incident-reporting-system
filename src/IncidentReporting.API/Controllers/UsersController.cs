@@ -42,6 +42,20 @@ public class UsersController : ControllerBase
         return Ok(response);
     }
 
+    [HttpPut("{id:guid}/specialties")]
+    public async Task<ActionResult<ApiResponse<UserSummaryDto>>> SetSpecialties(
+        Guid id,
+        SetUserSpecialtiesRequest request,
+        CancellationToken cancellationToken)
+    {
+        var response = await _userManagementService.SetSpecialtiesAsync(id, request, cancellationToken);
+
+        if (!response.Success)
+            return response.Message == "User not found." ? NotFound(response) : BadRequest(response);
+
+        return Ok(response);
+    }
+
     [HttpPut("{id:guid}/status")]
     public async Task<ActionResult<ApiResponse<UserSummaryDto>>> SetStatus(
         Guid id,

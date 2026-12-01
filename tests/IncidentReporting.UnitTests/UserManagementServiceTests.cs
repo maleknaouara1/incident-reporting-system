@@ -37,6 +37,9 @@ public class UserManagementServiceTests
 
         public Task<bool> AnyWithRoleAsync(UserRole role, CancellationToken cancellationToken = default) =>
             Task.FromResult(Users.Any(u => u.Role == role));
+
+        public Task SetSpecialtiesAsync(Guid userId, IReadOnlyCollection<IncidentCategory> categories, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 
     private static ApplicationUser User(string name, UserRole role, bool isActive = true) => new()

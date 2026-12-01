@@ -17,6 +17,11 @@ public interface IUserManagementService
         ChangeUserRoleRequest request,
         CancellationToken cancellationToken = default);
 
+    Task<ApiResponse<UserSummaryDto>> SetSpecialtiesAsync(
+        Guid userId,
+        SetUserSpecialtiesRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<ApiResponse<UserSummaryDto>> SetActiveStatusAsync(
         Guid userId,
         SetUserStatusRequest request,

@@ -24,4 +24,8 @@ public interface IIncidentRepository
     Task<Incident?> GetBySourceMessageIdAsync(
         string sourceMessageId,
         CancellationToken cancellationToken = default);
+
+    // Number of Assigned or In Progress incidents per assignee (a measure of current workload)
+    Task<Dictionary<Guid, int>> GetOpenAssignmentCountsAsync(
+        CancellationToken cancellationToken = default);
 }

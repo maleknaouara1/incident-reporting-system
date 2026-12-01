@@ -61,6 +61,16 @@ services:
       Smtp__Username: ${SMTP_USERNAME:-}
       Smtp__Password: ${SMTP_PASSWORD:-}
       Smtp__FromAddress: ${SMTP_FROM:-no-reply@incidentreporting.local}
+      # Incident mailbox read over IMAP (see deploy/README.md)
+      Mailbox__Enabled: ${MAILBOX_ENABLED:-false}
+      Mailbox__Host: ${MAILBOX_HOST:-imap.gmail.com}
+      Mailbox__Port: ${MAILBOX_PORT:-993}
+      Mailbox__Username: ${MAILBOX_USERNAME:-}
+      Mailbox__Password: ${MAILBOX_PASSWORD:-}
+      Mailbox__AllowUnknownSenders: ${MAILBOX_ALLOW_UNKNOWN_SENDERS:-false}
+      # Classification: OpenAI when a key is set, French/English keyword rules otherwise
+      Ai__IsMockEnabled: ${AI_RULES_ONLY:-true}
+      Ai__ApiKey: ${AI_API_KEY:-}
     volumes:
       - attachments:/app/App_Data
     depends_on:
