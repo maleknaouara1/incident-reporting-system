@@ -43,6 +43,22 @@ Pour envoyer de vrais emails (lien « mot de passe oublié »), mettre `SMTP_MOC
 
 > Ne commitez jamais `.env` : il contient tous les secrets (il est déjà ignoré par git).
 
+### Incidents par email (optionnel)
+
+L'API peut relever une **boîte mail dédiée** (ex. `incidents@mondomaine.com`) toutes les minutes. Chaque email qui signale un problème devient un incident, **classé** (catégorie, priorité) puis **assigné automatiquement** à l'Engineer spécialisé dans la catégorie qui a le moins d'incidents en cours (à défaut, à l'Engineer le moins chargé). L'Engineer reçoit un email, et l'expéditeur un accusé de réception s'il a un compte.
+
+| Variable | Rôle |
+|---|---|
+| `MAILBOX_ENABLED` | `true` pour activer la relève |
+| `MAILBOX_USERNAME` / `MAILBOX_PASSWORD` | Compte IMAP de la boîte (Gmail : mot de passe d'application) |
+| `MAILBOX_ALLOW_UNKNOWN_SENDERS` | `false` (recommandé) : seuls les utilisateurs inscrits peuvent ouvrir un incident par email |
+| `AI_RULES_ONLY` / `AI_API_KEY` | Classement par règles (gratuit) ou par OpenAI (`AI_RULES_ONLY=false` + clé) |
+
+- Les spécialités se règlent dans l'application : **Users** → puces de catégories sur chaque Engineer.
+- Seuls les emails devenus incidents sont marqués comme lus ; les autres (réponses automatiques, newsletters, expéditeurs inconnus, messages sans problème) restent intacts.
+- Les emails envoyés par l'application portent l'en-tête `Auto-Submitted`, donc ils ne créent jamais d'incident en boucle.
+- Au démarrage, seuls les emails reçus dans les dernières 24 h sont pris en compte (`Mailbox__LookbackHours`).
+
 ## 3. Démarrer
 
 ```bash
