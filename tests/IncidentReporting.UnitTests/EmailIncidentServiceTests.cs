@@ -1,3 +1,4 @@
+using IncidentReporting.Application.Common.Models;
 using IncidentReporting.Application.AI;
 using IncidentReporting.Application.AI.Dtos;
 using IncidentReporting.Application.Common.Interfaces;
@@ -157,9 +158,26 @@ public class EmailIncidentServiceTests
             Task.CompletedTask;
     }
 
+    private sealed class FixedDuplicateFinder : IncidentReporting.Application.Knowledge.IKnowledgeSearchService
+    {
+        public Guid? DuplicateOf { get; set; }
+
+        public Task<List<IncidentReporting.Application.Knowledge.Dtos.KnowledgeResultDto>> SearchAsync(string query, int maxResults, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task<ApiResponse<List<IncidentReporting.Application.Knowledge.Dtos.KnowledgeResultDto>>> GetSimilarIncidentsAsync(Guid incidentId, int maxResults, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task<IncidentReporting.Application.Knowledge.Dtos.DuplicateMatch?> FindOpenDuplicateAsync(string title, string description, TimeSpan window, CancellationToken cancellationToken = default) =>
+            Task.FromResult(DuplicateOf is Guid id ? new IncidentReporting.Application.Knowledge.Dtos.DuplicateMatch(id, "VPN", 0.9) : null);
+        public Task<ApiResponse<IncidentReporting.Application.Knowledge.Dtos.ResolutionSuggestionDto>> GetSuggestionAsync(Guid incidentId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task<ApiResponse<bool>> RecordSuggestionFeedbackAsync(Guid incidentId, IncidentReporting.Application.Knowledge.Dtos.SuggestionFeedbackRequest request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
     private static (EmailIncidentService Service, CountingAiIncidentAnalyzer Analyzer, InMemoryIncidentRepository Repository) CreateService(
         IEnumerable<ApplicationUser>? people = null,
-        CapturingEmailSender? emailSender = null)
+        CapturingEmailSender? emailSender = null,
+        FixedDuplicateFinder? duplicates = null)
     {
         var systemUserId = Guid.NewGuid();
         var analyzer = new CountingAiIncidentAnalyzer();
@@ -183,7 +201,8 @@ public class EmailIncidentServiceTests
             incidentService, repository, users, settings,
             emailSender ?? new CapturingEmailSender(),
             Options.Create(new FrontendSettings { BaseUrl = "https://app.example.test" }),
-            NullLogger<EmailIncidentService>.Instance);
+            NullLogger<EmailIncidentService>.Instance,
+            duplicates);
         return (service, analyzer, repository);
     }
 
@@ -222,6 +241,30 @@ public class EmailIncidentServiceTests
         Assert.Equal(0.96, response.Data.AiConfidenceScore);
         Assert.Equal("Check database availability and service logs.", response.Data.AiSuggestedResolution);
         Assert.Equal(IncidentSource.Email, response.Data.Source);
+    }
+
+    [Fact]
+    public async Task CreateFromEmailAsync_AboutAnOpenIncident_AddsTheReportToItInsteadOfCreatingAnother()
+    {
+        var reporter = new ApplicationUser { Id = Guid.NewGuid(), Email = "reporter@example.com", FullName = "Rita", IsActive = true, Role = UserRole.Reporter };
+        var sender = new CapturingEmailSender();
+        var duplicates = new FixedDuplicateFinder();
+        var (service, _, repository) = CreateService(new[] { reporter }, sender, duplicates);
+        var first = await service.CreateFromEmailAsync(ValidRequest("first"));
+        sender.Sent.Clear();
+        duplicates.DuplicateOf = first.Data!.Id;
+
+        var second = await service.CreateFromEmailAsync(ValidRequest("second"));
+
+        Assert.True(second.Success);
+        Assert.Equal(first.Data.Id, second.Data!.Id);
+        Assert.Equal(1, repository.AddCount);
+        var comment = Assert.Single(second.Data.Comments);
+        Assert.Equal(reporter.Id, comment.AuthorUserId);
+        Assert.StartsWith("Also reported by email from reporter@example.com", comment.Message);
+        var ack = Assert.Single(sender.Sent);
+        Assert.Equal("reporter@example.com", ack.To);
+        Assert.Contains("Already being handled", ack.Subject);
     }
 
     [Fact]

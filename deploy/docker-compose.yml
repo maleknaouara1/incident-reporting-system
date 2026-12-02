@@ -68,9 +68,13 @@ services:
       Mailbox__Username: ${MAILBOX_USERNAME:-}
       Mailbox__Password: ${MAILBOX_PASSWORD:-}
       Mailbox__AllowUnknownSenders: ${MAILBOX_ALLOW_UNKNOWN_SENDERS:-false}
-      # Classification: OpenAI when a key is set, French/English keyword rules otherwise
+      # AI (triage, suggestions, embeddings): any OpenAI-compatible model when configured,
+      # otherwise keyword rules + local embeddings + quoted suggestions (free, nothing leaves the server)
       Ai__IsMockEnabled: ${AI_RULES_ONLY:-true}
       Ai__ApiKey: ${AI_API_KEY:-}
+      Ai__Endpoint: ${AI_ENDPOINT:-https://api.openai.com/v1}
+      Ai__Model: ${AI_MODEL:-gpt-4o-mini}
+      Ai__EmbeddingModel: ${AI_EMBEDDING_MODEL:-}
     volumes:
       - attachments:/app/App_Data
     depends_on:

@@ -13,4 +13,12 @@ public class AiAnalysisResultDto
     public string Sentiment { get; set; } = string.Empty;
     public List<string> KeyPhrases { get; set; } = new();
     public bool IsUrgent { get; set; }
+
+    // Traceability (written to the AI decision log)
+    public string Provider { get; set; } = "rules";
+    public string Model { get; set; } = string.Empty;
+    public string PromptVersion { get; set; } = string.Empty;
+    public bool UsedFallback { get; set; }
+    public bool InjectionSuspected { get; set; }
+    public int LatencyMs { get; set; }
 }

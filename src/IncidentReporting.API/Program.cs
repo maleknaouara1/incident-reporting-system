@@ -20,6 +20,8 @@ using IncidentReporting.API.ExceptionHandling;
 using IncidentReporting.API.Startup;
 using IncidentReporting.Application.AI;
 using IncidentReporting.Infrastructure.AI;
+using IncidentReporting.Infrastructure.Knowledge;
+using IncidentReporting.Application.Knowledge;
 using IncidentReporting.Infrastructure.Integrations;
 using IncidentReporting.Application.Common.Settings;
 using IncidentReporting.API.Filters;
@@ -116,6 +118,19 @@ builder.Services.AddRateLimiter(options =>
     // Partitioned by client IP so one noisy/abusive client can't exhaust the
     // auth quota for every other user (a plain AddFixedWindowLimiter here would
     // create a single bucket shared by all callers).
+    // Knowledge search runs an embedding per call (a paid API call with an external model)
+    options.AddPolicy("knowledge", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.User.Identity?.Name
+                ?? httpContext.Connection.RemoteIpAddress?.ToString()
+                ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                Window = TimeSpan.FromMinutes(1),
+                PermitLimit = 60,
+                QueueLimit = 0
+            }));
+
     options.AddPolicy("auth", httpContext =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -164,18 +179,39 @@ builder.Services.AddScoped<IEmailSender>(provider =>
         : provider.GetRequiredService<SmtpEmailSender>();
 });
 
+// AI: any OpenAI-compatible model (OpenAI, Azure, Ollama...) when configured; otherwise keyword
+// rules, local embeddings and extractive suggestions, so everything works offline and for free
 builder.Services.Configure<AiSettings>(builder.Configuration.GetSection(AiSettings.SectionName));
-// Keyword triage: the analyzer without an AI key, and the fallback when the AI call fails
+builder.Services.AddSingleton<AiClientFactory>();
 builder.Services.AddScoped<RuleBasedIncidentAnalyzer>();
-builder.Services.AddHttpClient<OpenAiIncidentAnalyzer>();
+builder.Services.AddScoped<IAiIncidentAnalyzer>(provider => new LlmIncidentAnalyzer(
+    provider.GetRequiredService<AiClientFactory>().ChatClient,
+    provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiSettings>>(),
+    provider.GetRequiredService<ILogger<LlmIncidentAnalyzer>>(),
+    provider.GetRequiredService<RuleBasedIncidentAnalyzer>()));
+builder.Services.AddScoped<IResolutionAdvisor>(provider => new LlmResolutionAdvisor(
+    provider.GetRequiredService<AiClientFactory>().ChatClient,
+    provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiSettings>>(),
+    provider.GetRequiredService<ILogger<LlmResolutionAdvisor>>()));
+builder.Services.AddScoped<IAiDecisionLogRepository, AiDecisionLogRepository>();
 
-builder.Services.AddScoped<IAiIncidentAnalyzer>(provider =>
+// Knowledge base (RAG): resolved incidents and articles, embedded and searched by meaning
+builder.Services.AddSingleton<IEmbeddingService>(provider =>
 {
-    var settings = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiSettings>>().Value;
-    return settings.IsMockEnabled
-        ? provider.GetRequiredService<RuleBasedIncidentAnalyzer>()
-        : provider.GetRequiredService<OpenAiIncidentAnalyzer>();
+    var generator = provider.GetRequiredService<AiClientFactory>().EmbeddingGenerator;
+    return generator is null
+        ? new LocalHashingEmbeddingService()
+        : new RemoteEmbeddingService(generator, provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiSettings>>());
 });
+builder.Services.AddSingleton<IKnowledgeVectorStore, InMemoryKnowledgeVectorStore>();
+builder.Services.AddSingleton<KnowledgeIndexQueue>();
+builder.Services.AddSingleton<IKnowledgeIndexQueue>(provider => provider.GetRequiredService<KnowledgeIndexQueue>());
+builder.Services.AddScoped<IKnowledgeChunkRepository, KnowledgeChunkRepository>();
+builder.Services.AddScoped<IKnowledgeArticleRepository, KnowledgeArticleRepository>();
+builder.Services.AddScoped<KnowledgeIndexer>();
+builder.Services.AddScoped<IKnowledgeSearchService, KnowledgeSearchService>();
+builder.Services.AddScoped<IKnowledgeArticleService, KnowledgeArticleService>();
+builder.Services.AddHostedService<KnowledgeIndexingService>();
 builder.Services.Configure<N8nSettings>(builder.Configuration.GetSection(N8nSettings.SectionName));
 builder.Services.AddHttpClient<IN8nService, N8nService>();
 builder.Services.Configure<EmailIntakeSettings>(builder.Configuration.GetSection(EmailIntakeSettings.SectionName));

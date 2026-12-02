@@ -36,6 +36,9 @@ public class IncidentConfiguration : IEntityTypeConfiguration<Incident>
         builder.Property(x => x.CreatedAtUtc)
             .IsRequired();
 
+        builder.Property(x => x.ResolutionNotes)
+            .HasMaxLength(4000);
+
         builder.Property(x => x.AiSummary)
             .HasMaxLength(2000);
 

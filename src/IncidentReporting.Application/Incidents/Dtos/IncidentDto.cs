@@ -27,6 +27,7 @@ public class IncidentDto
     public DateTime? UpdatedAtUtc { get; set; }
 
     public DateTime? ResolvedAtUtc { get; set; }
+    public string? ResolutionNotes { get; set; }
     public string? AiSummary { get; set; }
     public string? AiSuggestedResolution { get; set; }
     public double? AiConfidenceScore { get; set; }
