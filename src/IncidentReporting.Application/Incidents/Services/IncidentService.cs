@@ -6,6 +6,8 @@ using IncidentReporting.Domain.Enums;
 using IncidentReporting.Application.Common.Interfaces;
 using IncidentReporting.Application.AI;
 using IncidentReporting.Application.Incidents.Assignment;
+using IncidentReporting.Application.AI.Dtos;
+using IncidentReporting.Application.Knowledge;
 namespace IncidentReporting.Application.Incidents.Services;
 
 public class IncidentService : IIncidentService
@@ -15,19 +17,27 @@ public class IncidentService : IIncidentService
     private readonly IAiIncidentAnalyzer _aiIncidentAnalyzer;
     private readonly IN8nService _n8nService;
     private readonly IUserRepository _userRepository;
+    private readonly IAiDecisionLogRepository? _aiDecisionLogRepository;
+    private readonly IKnowledgeIndexQueue? _knowledgeIndexQueue;
+
+    private const int ResolutionNotesMaxLength = 4000;
 
     public IncidentService(
         IIncidentRepository incidentRepository,
         ICurrentUserService currentUserService,
         IAiIncidentAnalyzer aiIncidentAnalyzer,
         IN8nService n8nService,
-        IUserRepository userRepository)
+        IUserRepository userRepository,
+        IAiDecisionLogRepository? aiDecisionLogRepository = null,
+        IKnowledgeIndexQueue? knowledgeIndexQueue = null)
     {
         _incidentRepository = incidentRepository;
         _currentUserService = currentUserService;
         _aiIncidentAnalyzer = aiIncidentAnalyzer;
         _n8nService = n8nService;
         _userRepository = userRepository;
+        _aiDecisionLogRepository = aiDecisionLogRepository;
+        _knowledgeIndexQueue = knowledgeIndexQueue;
     }
 
     public async Task<ApiResponse<IncidentDto>> CreateAsync(
@@ -71,9 +81,12 @@ public class IncidentService : IIncidentService
             CreatedAtUtc = DateTime.UtcNow
         });
 
-        var aiAnalysisDescription = context.PrecomputedAiAnalysis is not null
+        var analyzedBy = aiResult.Provider == "rules" ? "keyword rules" : $"{aiResult.Provider} {aiResult.Model}".Trim();
+        var aiAnalysisDescription = (context.PrecomputedAiAnalysis is not null
             ? $"AI Analysis (email/n8n triage) applied. Suggested Category: {aiResult.SuggestedCategory}, Suggested Priority: {aiResult.SuggestedPriority}."
-            : $"AI Analysis completed. Suggested Category: {aiResult.SuggestedCategory}, Suggested Priority: {aiResult.SuggestedPriority}.";
+            : $"AI Analysis completed. Suggested Category: {aiResult.SuggestedCategory}, Suggested Priority: {aiResult.SuggestedPriority}.")
+            + $" Analyzed by {analyzedBy}."
+            + (aiResult.InjectionSuspected ? " The report contained instructions aimed at the AI; it was triaged by rules only." : "");
 
         incident.Histories.Add(new IncidentHistory
         {
@@ -87,6 +100,9 @@ public class IncidentService : IIncidentService
 
         var createdIncident = await _incidentRepository.AddAsync(incident, cancellationToken);
         var dto = MapToDto(createdIncident);
+
+        await LogTriageAsync(createdIncident, aiResult, cancellationToken);
+        _knowledgeIndexQueue?.EnqueueIncident(createdIncident.Id);
 
         await _n8nService.NotifyIncidentCreatedAsync(dto, cancellationToken);
 
@@ -338,8 +354,23 @@ public async Task<ApiResponse<IncidentDto>> UpdateStatusAsync(
     incident.Status = request.Status;
     incident.UpdatedAtUtc = DateTime.UtcNow;
 
+    var resolutionNotes = request.ResolutionNotes?.Trim();
+    if (resolutionNotes?.Length > ResolutionNotesMaxLength)
+    {
+        return new ApiResponse<IncidentDto>
+        {
+            Success = false,
+            Message = "Invalid resolution notes.",
+            Errors = new List<string> { $"Resolution notes cannot exceed {ResolutionNotesMaxLength} characters." }
+        };
+    }
+
     if (request.Status == IncidentStatus.Resolved)
+    {
         incident.ResolvedAtUtc = DateTime.UtcNow;
+        if (!string.IsNullOrEmpty(resolutionNotes))
+            incident.ResolutionNotes = resolutionNotes;
+    }
 
     if (request.Status == IncidentStatus.Closed)
         incident.ClosedAtUtc = DateTime.UtcNow;
@@ -360,6 +391,10 @@ public async Task<ApiResponse<IncidentDto>> UpdateStatusAsync(
 
     var statusChangedDto = MapToDto(incident);
     await _n8nService.NotifyIncidentStatusChangedAsync(statusChangedDto, oldStatus, cancellationToken);
+
+    // A resolved incident (with how it was fixed) becomes knowledge for the next ones
+    if (request.Status is IncidentStatus.Resolved or IncidentStatus.Closed)
+        _knowledgeIndexQueue?.EnqueueIncident(incident.Id);
 
     return new ApiResponse<IncidentDto>
     {
@@ -454,6 +489,180 @@ public async Task<ApiResponse<IncidentDto>> AddCommentAsync(
     };
 }
 
+public async Task<ApiResponse<IncidentDto>> ReclassifyAsync(
+    Guid incidentId,
+    ReclassifyIncidentRequest request,
+    CancellationToken cancellationToken = default)
+{
+    if (!Enum.IsDefined(request.Category) || !Enum.IsDefined(request.Priority))
+    {
+        return new ApiResponse<IncidentDto>
+        {
+            Success = false,
+            Message = "Invalid classification.",
+            Errors = new List<string> { "Unknown category or priority." }
+        };
+    }
+
+    var incident = await _incidentRepository.GetByIdAsync(incidentId, cancellationToken);
+    if (incident is null)
+    {
+        return new ApiResponse<IncidentDto>
+        {
+            Success = false,
+            Message = "Incident not found.",
+            Errors = new List<string> { "No incident exists with the provided id." }
+        };
+    }
+
+    if (incident.Status == IncidentStatus.Closed)
+    {
+        return new ApiResponse<IncidentDto>
+        {
+            Success = false,
+            Message = "Cannot reclassify a closed incident.",
+            Errors = new List<string> { "Closed incidents cannot be modified." }
+        };
+    }
+
+    if (incident.Category == request.Category && incident.Priority == request.Priority)
+    {
+        return new ApiResponse<IncidentDto>
+        {
+            Success = true,
+            Message = "Classification unchanged.",
+            Data = MapToDto(incident)
+        };
+    }
+
+    var changes = new List<string>();
+    if (incident.Category != request.Category)
+        changes.Add($"category from {incident.Category} to {request.Category}");
+    if (incident.Priority != request.Priority)
+        changes.Add($"priority from {incident.Priority} to {request.Priority}");
+
+    var oldValue = $"{incident.Category}/{incident.Priority}";
+    incident.Category = request.Category;
+    incident.Priority = request.Priority;
+    incident.UpdatedAtUtc = DateTime.UtcNow;
+
+    incident.Histories.Add(new IncidentHistory
+    {
+        Id = Guid.NewGuid(),
+        IncidentId = incident.Id,
+        Action = IncidentHistoryAction.ClassificationChanged,
+        Description = $"Classification changed: {string.Join(", ", changes)}.",
+        OldValue = oldValue,
+        NewValue = $"{incident.Category}/{incident.Priority}",
+        ChangedByUserId = _currentUserService.UserId,
+        CreatedAtUtc = DateTime.UtcNow
+    });
+
+    await _incidentRepository.UpdateAsync(incident, cancellationToken);
+
+    // Measures the AI: the final values are compared with what it suggested
+    if (_aiDecisionLogRepository is not null)
+    {
+        var triage = await _aiDecisionLogRepository.GetLatestAsync(incident.Id, AiDecisionKind.Triage, cancellationToken);
+        if (triage is not null)
+        {
+            triage.FinalCategory = incident.Category;
+            triage.FinalPriority = incident.Priority;
+            triage.Overridden = triage.SuggestedCategory != incident.Category || triage.SuggestedPriority != incident.Priority;
+            triage.ReviewedByUserId = _currentUserService.UserId;
+            await _aiDecisionLogRepository.UpdateAsync(triage, cancellationToken);
+        }
+    }
+
+    _knowledgeIndexQueue?.EnqueueIncident(incident.Id);
+
+    return new ApiResponse<IncidentDto>
+    {
+        Success = true,
+        Message = "Incident reclassified successfully.",
+        Data = MapToDto(incident)
+    };
+}
+
+public async Task<ApiResponse<IncidentDto>> AddDuplicateReportAsync(
+    Guid incidentId,
+    Guid reportedByUserId,
+    string report,
+    CancellationToken cancellationToken = default)
+{
+    var incident = await _incidentRepository.GetByIdAsync(incidentId, cancellationToken);
+    if (incident is null || incident.Status is IncidentStatus.Resolved or IncidentStatus.Closed)
+    {
+        return new ApiResponse<IncidentDto>
+        {
+            Success = false,
+            Message = "Incident not found or no longer open.",
+            Errors = new List<string> { "Duplicate reports can only be added to open incidents." }
+        };
+    }
+
+    var message = report.Trim();
+    if (message.Length > 2000)
+        message = message[..2000];
+
+    incident.Comments.Add(new IncidentComment
+    {
+        Id = Guid.NewGuid(),
+        IncidentId = incident.Id,
+        Message = message,
+        AuthorUserId = reportedByUserId,
+        CreatedAtUtc = DateTime.UtcNow
+    });
+    incident.UpdatedAtUtc = DateTime.UtcNow;
+
+    incident.Histories.Add(new IncidentHistory
+    {
+        Id = Guid.NewGuid(),
+        IncidentId = incident.Id,
+        Action = IncidentHistoryAction.DuplicateReported,
+        Description = "The same problem was reported again; the report was added as a comment instead of a new incident.",
+        NewValue = reportedByUserId.ToString(),
+        ChangedByUserId = null,
+        CreatedAtUtc = DateTime.UtcNow
+    });
+
+    await _incidentRepository.UpdateAsync(incident, cancellationToken);
+
+    return new ApiResponse<IncidentDto>
+    {
+        Success = true,
+        Message = "Report added to the existing incident.",
+        Data = MapToDto(incident)
+    };
+}
+
+private async Task LogTriageAsync(Incident incident, AiAnalysisResultDto aiResult, CancellationToken cancellationToken)
+{
+    if (_aiDecisionLogRepository is null)
+        return;
+
+    await _aiDecisionLogRepository.AddAsync(new AiDecisionLog
+    {
+        Id = Guid.NewGuid(),
+        IncidentId = incident.Id,
+        Kind = AiDecisionKind.Triage,
+        Provider = aiResult.Provider,
+        Model = aiResult.Model,
+        PromptVersion = aiResult.PromptVersion,
+        SuggestedCategory = aiResult.SuggestedCategory,
+        SuggestedPriority = aiResult.SuggestedPriority,
+        Confidence = aiResult.ConfidenceScore,
+        LatencyMs = aiResult.LatencyMs,
+        UsedFallback = aiResult.UsedFallback,
+        InjectionSuspected = aiResult.InjectionSuspected,
+        // For a web report the user picked the values: a difference already says something
+        FinalCategory = incident.Category,
+        FinalPriority = incident.Priority,
+        Overridden = aiResult.SuggestedCategory != incident.Category || aiResult.SuggestedPriority != incident.Priority,
+        CreatedAtUtc = DateTime.UtcNow
+    }, cancellationToken);
+}
+
 public async Task<ApiResponse<List<IncidentHistoryDto>>> GetTimelineAsync(
     Guid incidentId,
     CancellationToken cancellationToken = default)
@@ -507,6 +716,7 @@ public async Task<ApiResponse<List<IncidentHistoryDto>>> GetTimelineAsync(
             CreatedAtUtc = incident.CreatedAtUtc,
             UpdatedAtUtc = incident.UpdatedAtUtc,
             ResolvedAtUtc = incident.ResolvedAtUtc,
+            ResolutionNotes = incident.ResolutionNotes,
             AiSummary = incident.AiSummary,
             AiSuggestedResolution = incident.AiSuggestedResolution,
             AiConfidenceScore = incident.AiConfidenceScore,
