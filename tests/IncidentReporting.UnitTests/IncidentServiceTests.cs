@@ -93,6 +93,13 @@ public class IncidentServiceTests
             return Task.FromResult<Incident?>(null);
         }
 
+        public Task<List<Incident>> GetOpenAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new List<Incident>());
+
+        public Task<int> CountCreatedSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
+
+        public Task<int> CountResolvedSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
+
         public Task<Dictionary<Guid, int>> GetOpenAssignmentCountsAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(new Dictionary<Guid, int>());
     }

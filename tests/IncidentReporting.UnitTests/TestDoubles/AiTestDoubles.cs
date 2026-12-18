@@ -103,6 +103,15 @@ public sealed class SimpleIncidentRepository : IIncidentRepository
     public Task<Incident?> GetBySourceMessageIdAsync(string sourceMessageId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Items.FirstOrDefault(i => i.SourceMessageId == sourceMessageId));
 
+    public Task<List<Incident>> GetOpenAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.Where(i => i.Status is not (IncidentStatus.Resolved or IncidentStatus.Closed)).ToList());
+
+    public Task<int> CountCreatedSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.Count(i => i.CreatedAtUtc >= sinceUtc));
+
+    public Task<int> CountResolvedSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.Count(i => i.ResolvedAtUtc >= sinceUtc));
+
     public Task<Dictionary<Guid, int>> GetOpenAssignmentCountsAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new Dictionary<Guid, int>());
 }

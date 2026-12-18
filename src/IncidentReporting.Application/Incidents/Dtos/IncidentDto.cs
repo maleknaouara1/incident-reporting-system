@@ -28,6 +28,13 @@ public class IncidentDto
 
     public DateTime? ResolvedAtUtc { get; set; }
     public string? ResolutionNotes { get; set; }
+
+    // SLA (null when SLAs are disabled)
+    public DateTime? FirstRespondedAtUtc { get; set; }
+    public DateTime? SlaResponseDueAtUtc { get; set; }
+    public DateTime? SlaResolutionDueAtUtc { get; set; }
+    public bool SlaResponseBreached { get; set; }
+    public bool SlaResolutionBreached { get; set; }
     public string? AiSummary { get; set; }
     public string? AiSuggestedResolution { get; set; }
     public double? AiConfidenceScore { get; set; }

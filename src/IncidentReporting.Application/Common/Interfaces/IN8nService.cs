@@ -3,6 +3,7 @@ using IncidentReporting.Domain.Enums;
 
 namespace IncidentReporting.Application.Common.Interfaces;
 
+// Publishes incident events for automation (n8n): alerts, escalations, sync with other tools
 public interface IN8nService
 {
     Task NotifyIncidentCreatedAsync(IncidentDto incident, CancellationToken cancellationToken = default);
@@ -13,4 +14,12 @@ public interface IN8nService
         IncidentDto incident,
         IncidentStatus oldStatus,
         CancellationToken cancellationToken = default);
+
+    // kind: "response" or "resolution"
+    Task NotifySlaBreachedAsync(
+        IncidentDto incident,
+        string kind,
+        int targetMinutes,
+        DateTime dueAtUtc,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
