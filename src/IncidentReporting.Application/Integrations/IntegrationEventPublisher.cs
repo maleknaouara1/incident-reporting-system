@@ -57,6 +57,24 @@ public class IntegrationEventPublisher : IN8nService
     public Task NotifySlaBreachedAsync(IncidentDto incident, string kind, int targetMinutes, DateTime dueAtUtc, CancellationToken cancellationToken = default) =>
         PublishAsync(IntegrationEventTypes.IncidentSlaBreached, incident, new { sla = new { kind, targetMinutes, dueAtUtc } }, cancellationToken);
 
+    public Task NotifyMajorIncidentAsync(IncidentDto majorIncident, int childCount, int reporterCount, CancellationToken cancellationToken = default) =>
+        PublishAsync(IntegrationEventTypes.MajorIncidentDetected, majorIncident, new { wave = new { reports = childCount, reporters = reporterCount } }, cancellationToken);
+
+    public async Task NotifyExternalSignalAsync(Insights.Dtos.ExternalSignalDto signal, CancellationToken cancellationToken = default)
+    {
+        if (!_settings.IsEnabled)
+            return;
+
+        try
+        {
+            await SaveAsync(IntegrationEventTypes.ExternalSignal, null, new { signal }, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Could not record the external signal event for {Source} {Key}.", signal.Source, signal.ExternalKey);
+        }
+    }
+
     // A harmless event to check the whole chain from the Automation page
     public Task PublishTestAsync(CancellationToken cancellationToken = default) =>
         SaveAsync(IntegrationEventTypes.Test, null, new { message = "Test event from the Incident Reporting API" }, cancellationToken);
@@ -148,5 +166,7 @@ public static class IntegrationEventTypes
     public const string IncidentAssigned = "incident.assigned";
     public const string IncidentStatusChanged = "incident.status_changed";
     public const string IncidentSlaBreached = "incident.sla_breached";
+    public const string MajorIncidentDetected = "incident.major_detected";
+    public const string ExternalSignal = "external.signal";
     public const string Test = "test.ping";
 }

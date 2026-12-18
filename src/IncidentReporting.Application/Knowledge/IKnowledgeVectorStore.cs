@@ -11,6 +11,9 @@ public interface IKnowledgeVectorStore
         int maxResults,
         CancellationToken cancellationToken = default);
 
+    // The stored vector of a source's first chunk, if it is indexed with the current model
+    Task<float[]?> GetVectorAsync(KnowledgeSourceType sourceType, Guid sourceId, CancellationToken cancellationToken = default);
+
     void ReplaceSource(KnowledgeSourceType sourceType, Guid sourceId, IReadOnlyList<(KnowledgeChunkInfo Info, float[] Vector)> chunks);
 
     void RemoveSource(KnowledgeSourceType sourceType, Guid sourceId);

@@ -50,6 +50,11 @@ public interface IIncidentService
         string report,
         CancellationToken cancellationToken = default);
 
+    // Staff: a report wrongly grouped into a major incident is detached and never grouped again
+    Task<ApiResponse<IncidentDto>> DetachFromMajorAsync(
+        Guid incidentId,
+        CancellationToken cancellationToken = default);
+
     Task<ApiResponse<List<IncidentHistoryDto>>> GetTimelineAsync(
         Guid incidentId,
         CancellationToken cancellationToken = default);

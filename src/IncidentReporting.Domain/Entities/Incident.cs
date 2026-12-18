@@ -24,6 +24,14 @@ public class Incident
 
     public string? SourceMessageId { get; set; }
 
+    // A major incident groups a wave of reports about the same problem (its children)
+    public bool IsMajor { get; set; }
+
+    public Guid? ParentIncidentId { get; set; }
+
+    // Detached from a major incident by staff: never grouped automatically again
+    public bool ExcludedFromStorms { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 
     public DateTime? UpdatedAtUtc { get; set; }
