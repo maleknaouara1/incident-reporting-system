@@ -25,6 +25,13 @@ public interface IIncidentRepository
         string sourceMessageId,
         CancellationToken cancellationToken = default);
 
+    // Every incident not yet Resolved or Closed
+    Task<List<Incident>> GetOpenAsync(CancellationToken cancellationToken = default);
+
+    Task<int> CountCreatedSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken = default);
+
+    Task<int> CountResolvedSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken = default);
+
     // Number of Assigned or In Progress incidents per assignee (a measure of current workload)
     Task<Dictionary<Guid, int>> GetOpenAssignmentCountsAsync(
         CancellationToken cancellationToken = default);

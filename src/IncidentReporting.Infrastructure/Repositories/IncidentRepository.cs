@@ -159,6 +159,19 @@ public async Task<Incident?> GetBySourceMessageIdAsync(
         .FirstOrDefaultAsync(x => x.SourceMessageId == sourceMessageId, cancellationToken);
 }
 
+// Tracked: the SLA monitor adds history rows to them
+public Task<List<Incident>> GetOpenAsync(CancellationToken cancellationToken = default) =>
+    _context.Incidents
+        .Where(x => x.Status != IncidentStatus.Resolved && x.Status != IncidentStatus.Closed)
+        .OrderBy(x => x.CreatedAtUtc)
+        .ToListAsync(cancellationToken);
+
+public Task<int> CountCreatedSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken = default) =>
+    _context.Incidents.CountAsync(x => x.CreatedAtUtc >= sinceUtc, cancellationToken);
+
+public Task<int> CountResolvedSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken = default) =>
+    _context.Incidents.CountAsync(x => x.ResolvedAtUtc != null && x.ResolvedAtUtc >= sinceUtc, cancellationToken);
+
 public async Task<Dictionary<Guid, int>> GetOpenAssignmentCountsAsync(
     CancellationToken cancellationToken = default)
 {

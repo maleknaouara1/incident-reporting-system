@@ -75,6 +75,11 @@ services:
       Ai__Endpoint: ${AI_ENDPOINT:-https://api.openai.com/v1}
       Ai__Model: ${AI_MODEL:-gpt-4o-mini}
       Ai__EmbeddingModel: ${AI_EMBEDDING_MODEL:-}
+      # Automation: signed events to n8n (alerts, SLA escalations) and the key n8n uses to call back
+      N8n__IsEnabled: ${AUTOMATION_ENABLED:-false}
+      N8n__WebhookUrl: http://n8n:5678/webhook/incident-events
+      N8n__SigningSecret: ${AUTOMATION_SIGNING_SECRET:-}
+      Integrations__ApiKey: ${AUTOMATION_API_KEY:-}
     volumes:
       - attachments:/app/App_Data
     depends_on:
@@ -86,6 +91,40 @@ services:
     build:
       # The Angular repository; override WEB_CONTEXT to build from a local checkout
       context: ${WEB_CONTEXT:-https://github.com/maleknaouara1/incident-reporting-angular.git#main}
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  # Workflow automation; only started with: docker compose --profile automation up -d
+  # Never exposed to the Internet: open it through an SSH tunnel (see deploy/README.md)
+  n8n:
+    image: n8nio/n8n:2.49.9
+    profiles: ["automation"]
+    environment:
+      # Empty: n8n generates one and keeps it in its volume (back the volume up)
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-}
+      GENERIC_TIMEZONE: ${TIMEZONE:-Europe/Paris}
+      TZ: ${TIMEZONE:-Europe/Paris}
+      # Reached on localhost through the tunnel only
+      N8N_SECURE_COOKIE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      # The provided workflows read these and verify signatures with Node's crypto
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+      IR_API_URL: http://api:8080
+      IR_SIGNING_SECRET: ${AUTOMATION_SIGNING_SECRET:-}
+      IR_INTEGRATION_KEY: ${AUTOMATION_API_KEY:-}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      TEAMS_WEBHOOK_URL: ${TEAMS_WEBHOOK_URL:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      GENERIC_WEBHOOK_URL: ${GENERIC_WEBHOOK_URL:-}
+    ports:
+      - "127.0.0.1:5678:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n:/workflows:ro
     depends_on:
       - api
     restart: unless-stopped
@@ -112,3 +151,4 @@ volumes:
   attachments:
   caddy_data:
   caddy_config:
+  n8n_data:

@@ -21,6 +21,7 @@ public class AppDbContext : DbContext
     public DbSet<AiDecisionLog> AiDecisionLogs => Set<AiDecisionLog>();
     public DbSet<KnowledgeArticle> KnowledgeArticles => Set<KnowledgeArticle>();
     public DbSet<KnowledgeChunk> KnowledgeChunks => Set<KnowledgeChunk>();
+    public DbSet<IntegrationEvent> IntegrationEvents => Set<IntegrationEvent>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

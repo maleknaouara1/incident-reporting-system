@@ -79,6 +79,33 @@ les incidents déjà résolus. Pour une IA plus fine, mettre `AI_RULES_ONLY=fals
 - Changer de modèle d'embeddings ré-indexe automatiquement la base (en arrière-plan, au démarrage puis toutes les 15 min). L'index tient en mémoire : adapté à une instance unique et à quelques dizaines de milliers d'incidents.
 - Avant de passer à un modèle, comparez-le aux règles sur le jeu d'évaluation `tests/IncidentReporting.UnitTests/Evaluation/triage-golden-set.json`.
 
+### Automatisation avec n8n (optionnel)
+
+L'API publie des **événements signés** (création, assignation, changement de statut, SLA dépassé) vers n8n, qui prévient l'équipe sur **Slack, Teams ou Telegram** et poste chaque matin un **résumé**. Les événements sont stockés puis renvoyés automatiquement si n8n est indisponible (jusqu'à 8 tentatives sur ~2 h). Chaque alerte envoyée est notée dans l'historique de l'incident.
+
+**Délais (SLA)**, comptés depuis la déclaration : prise en charge (passage « In Progress ») / résolution — Critical 15 min / 4 h, High 1 h / 8 h, Medium 4 h / 24 h, Low 8 h / 72 h. Un dépassement est inscrit dans l'historique et déclenche une alerte (sauf s'il date de plus d'une heure, par exemple l'arriéré existant au premier démarrage : il est alors seulement noté, pour éviter une avalanche de messages) ; l'application affiche le temps restant sur chaque incident.
+
+1. Dans `.env` : `AUTOMATION_ENABLED=true`, `AUTOMATION_SIGNING_SECRET` et `AUTOMATION_API_KEY` (`openssl rand -hex 32` pour chacun), `N8N_ENCRYPTION_KEY` (idem, à conserver), puis au moins un canal :
+   - Slack : `SLACK_WEBHOOK_URL` (Incoming Webhook)
+   - Teams : `TEAMS_WEBHOOK_URL` (Workflows → « Post to a channel when a webhook request is received »)
+   - Telegram : `TELEGRAM_BOT_TOKEN` (via @BotFather) et `TELEGRAM_CHAT_ID`
+2. Démarrer avec le profil : `docker compose --profile automation up -d`
+3. Ouvrir n8n **depuis votre poste** par un tunnel SSH (n8n n'est jamais exposé sur Internet) :
+   ```bash
+   ssh -L 5678:localhost:5678 utilisateur@serveur
+   ```
+   puis http://localhost:5678 et créer le compte propriétaire.
+4. Importer et activer les deux workflows fournis :
+   ```bash
+   docker compose exec n8n n8n import:workflow --input=/workflows/incident-alerts.json
+   docker compose exec n8n n8n import:workflow --input=/workflows/daily-digest.json
+   ```
+   Puis les **publier** (n8n 2.x) : bouton « Publish » dans chaque workflow, ou
+   `docker compose exec n8n n8n publish:workflow --id=<id>` (les id s'affichent avec `n8n list:workflow`).
+5. Dans l'application, menu **Automation** (Admin) → **Send test event** : un message « Test event received » doit arriver sur vos canaux.
+
+Les workflows se modifient librement dans n8n (filtres, texte, Jira, GitHub…). Toute requête sans signature valide est refusée (401) ; n8n rappelle l'API avec l'en-tête `X-Integration-Key` uniquement sur `/api/integrations/*`.
+
 ## 3. Démarrer
 
 ```bash

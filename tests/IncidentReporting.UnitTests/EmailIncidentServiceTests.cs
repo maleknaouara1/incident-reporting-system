@@ -80,6 +80,13 @@ public class EmailIncidentServiceTests
             return Task.FromResult(_incidents.FirstOrDefault(x => x.SourceMessageId == sourceMessageId));
         }
 
+        public Task<List<Incident>> GetOpenAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new List<Incident>());
+
+        public Task<int> CountCreatedSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
+
+        public Task<int> CountResolvedSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
+
         public Task<Dictionary<Guid, int>> GetOpenAssignmentCountsAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(new Dictionary<Guid, int>());
     }

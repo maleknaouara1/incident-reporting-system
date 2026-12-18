@@ -1,0 +1,175 @@
+{
+  "name": "Incident Reporting - alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "incident-events",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "2419ef1e-7613-5770-a7d1-46394d8d016c",
+      "name": "Incident event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "1e9e4e1e-cb35-5351-8af5-44db993b636f"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Checks that the event really comes from the Incident Reporting API:\n// HMAC-SHA256 of \"<timestamp>.<raw body>\" with the shared secret, at most 5 minutes old.\nconst crypto = require('crypto');\nconst secret = $env.IR_SIGNING_SECRET;\nconst headers = $input.first().json.headers || {};\n\nlet valid = false;\nlet reason = '';\nlet event = null;\ntry {\n  if (!secret) throw new Error('IR_SIGNING_SECRET is not set in the n8n container');\n  const raw = (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8');\n  const timestamp = Number(headers['x-ir-timestamp']);\n  const signature = String(headers['x-ir-signature'] || '');\n  if (!timestamp || Math.abs(Date.now() / 1000 - timestamp) > 300) throw new Error('missing or stale timestamp');\n  const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(`${timestamp}.${raw}`).digest('hex');\n  if (signature.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {\n    throw new Error('invalid signature');\n  }\n  event = JSON.parse(raw);\n  valid = true;\n} catch (error) {\n  reason = error.message;\n}\n\nreturn [{ json: { valid, reason, event } }];"
+      },
+      "id": "3e7cde96-e22b-50fb-8d66-881bd7652ded",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "valid",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4762bcf9-f998-59ec-b95a-13392a21f1f6",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { received: true, id: $json.event.id } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "2a07b34d-6771-52f2-8276-a2532563cdaf",
+      "name": "Accept",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: $json.reason } }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "21b21ed6-98ee-50bd-a5d6-d17778b2a2b6",
+      "name": "Reject",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sends a message to every channel configured in the n8n container's environment\nasync function sendToChannels(helpers, text) {\n  const sent = [];\n  const errors = [];\n  const post = async (name, options) => {\n    try { await helpers.httpRequest({ method: 'POST', json: true, timeout: 10000, ...options }); sent.push(name); }\n    catch (error) { errors.push(`${name}: ${error.message}`); }\n  };\n  if ($env.SLACK_WEBHOOK_URL) await post('Slack', { url: $env.SLACK_WEBHOOK_URL, body: { text } });\n  if ($env.TEAMS_WEBHOOK_URL) await post('Teams', { url: $env.TEAMS_WEBHOOK_URL, body: { text } });\n  if ($env.TELEGRAM_BOT_TOKEN && $env.TELEGRAM_CHAT_ID) {\n    await post('Telegram', {\n      url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/sendMessage`,\n      body: { chat_id: $env.TELEGRAM_CHAT_ID, text, disable_web_page_preview: true }\n    });\n  }\n  if ($env.GENERIC_WEBHOOK_URL) await post('Webhook', { url: $env.GENERIC_WEBHOOK_URL, body: { text } });\n  return { sent, errors };\n}\n\n// Decides which events deserve a message, writes it, sends it, and records it in the incident history\nconst event = $('Verify signature').first().json.event;\nconst data = event.data || {};\nconst i = data.incident || {};\nconst ref = i.reference ? `#${i.reference}` : '';\nconst urgent = ['Critical', 'High'].includes(i.priority);\nconst who = i.assignedToName || 'nobody yet';\nconst fmt = (iso) => iso ? new Date(iso).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '';\n\nlet text = null;\nswitch (event.type) {\n  case 'incident.created':\n    if (urgent) text = `🚨 New ${i.priority} incident ${ref}: ${i.title}\\n${i.category} · assigned to ${who}\\n${i.excerpt || ''}\\n${i.url}`;\n    break;\n  case 'incident.sla_breached': {\n    const sla = data.sla || {};\n    const what = sla.kind === 'response' ? 'nobody started working on it' : 'still not resolved';\n    text = `⏰ SLA missed on ${i.priority} incident ${ref}: ${i.title}\\n${what} (target ${sla.targetMinutes} min, due ${fmt(sla.dueAtUtc)}) · assigned to ${who}\\n${i.url}`;\n    break;\n  }\n  case 'incident.assigned':\n    if (i.priority === 'Critical') text = `👤 Critical incident ${ref} assigned to ${who}: ${i.title}\\n${i.url}`;\n    break;\n  case 'incident.status_changed':\n    if (urgent && i.status === 'Resolved') text = `✅ ${i.priority} incident ${ref} resolved: ${i.title}\\n${i.url}`;\n    break;\n  case 'test.ping':\n    text = '✅ Test event received: the Incident Reporting API reaches n8n and its signature is valid.';\n    break;\n}\n\nif (!text) return [{ json: { type: event.type, alerted: false } }];\n\nconst label = { 'incident.created': 'new incident', 'incident.sla_breached': 'SLA', 'incident.assigned': 'assignment', 'incident.status_changed': 'resolution' }[event.type] || event.type;\n\nconst { sent, errors } = await sendToChannels(this.helpers, text);\n\n// Leave a trace on the incident (shown in its audit history)\nif (i.id && $env.IR_API_URL && $env.IR_INTEGRATION_KEY) {\n  const message = sent.length\n    ? `n8n sent the ${label} alert to ${sent.join(', ')}.`\n    : `n8n could not send the ${event.type} alert: ${errors.join('; ') || 'no channel configured'}.`;\n  await this.helpers.httpRequest({\n    method: 'POST',\n    url: `${$env.IR_API_URL}/api/integrations/incidents/${i.id}/activity`,\n    headers: { 'X-Integration-Key': $env.IR_INTEGRATION_KEY },\n    body: { message },\n    json: true,\n    timeout: 10000\n  });\n}\n\nreturn [{ json: { type: event.type, alerted: true, sent, errors } }];"
+      },
+      "id": "079223d4-6ef7-547f-8078-7e0fb5512fd6",
+      "name": "Notify channels",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Incident event": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Signature valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valid?": {
+      "main": [
+        [
+          {
+            "node": "Accept",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accept": {
+      "main": [
+        [
+          {
+            "node": "Notify channels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "id": "0019efb182a35c"
+}

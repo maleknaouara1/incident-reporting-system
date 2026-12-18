@@ -30,6 +30,14 @@ public class Incident
 
     public DateTime? ResolvedAtUtc { get; set; }
 
+    // First time someone started working on it (moved to In Progress): the SLA response time
+    public DateTime? FirstRespondedAtUtc { get; set; }
+
+    // When each SLA target was found missed (set once, so a breach is reported once)
+    public DateTime? SlaResponseBreachedAtUtc { get; set; }
+
+    public DateTime? SlaResolutionBreachedAtUtc { get; set; }
+
     public DateTime? ClosedAtUtc { get; set; }
 
     // What fixed it, written when the incident is resolved; feeds the knowledge base

@@ -8,6 +8,9 @@ using IncidentReporting.Application.AI;
 using IncidentReporting.Application.Incidents.Assignment;
 using IncidentReporting.Application.AI.Dtos;
 using IncidentReporting.Application.Knowledge;
+using IncidentReporting.Application.Common.Settings;
+using IncidentReporting.Application.Incidents.Sla;
+using Microsoft.Extensions.Options;
 namespace IncidentReporting.Application.Incidents.Services;
 
 public class IncidentService : IIncidentService
@@ -19,6 +22,7 @@ public class IncidentService : IIncidentService
     private readonly IUserRepository _userRepository;
     private readonly IAiDecisionLogRepository? _aiDecisionLogRepository;
     private readonly IKnowledgeIndexQueue? _knowledgeIndexQueue;
+    private readonly SlaSettings _sla;
 
     private const int ResolutionNotesMaxLength = 4000;
 
@@ -29,8 +33,10 @@ public class IncidentService : IIncidentService
         IN8nService n8nService,
         IUserRepository userRepository,
         IAiDecisionLogRepository? aiDecisionLogRepository = null,
-        IKnowledgeIndexQueue? knowledgeIndexQueue = null)
+        IKnowledgeIndexQueue? knowledgeIndexQueue = null,
+        IOptions<SlaSettings>? slaSettings = null)
     {
+        _sla = slaSettings?.Value ?? new SlaSettings();
         _incidentRepository = incidentRepository;
         _currentUserService = currentUserService;
         _aiIncidentAnalyzer = aiIncidentAnalyzer;
@@ -364,6 +370,10 @@ public async Task<ApiResponse<IncidentDto>> UpdateStatusAsync(
             Errors = new List<string> { $"Resolution notes cannot exceed {ResolutionNotesMaxLength} characters." }
         };
     }
+
+    // First time someone works on it: the SLA response time
+    if (request.Status == IncidentStatus.InProgress && incident.FirstRespondedAtUtc is null)
+        incident.FirstRespondedAtUtc = DateTime.UtcNow;
 
     if (request.Status == IncidentStatus.Resolved)
     {
@@ -700,10 +710,16 @@ public async Task<ApiResponse<List<IncidentHistoryDto>>> GetTimelineAsync(
     };
 }
 
-    private static IncidentDto MapToDto(Incident incident)
+    private IncidentDto MapToDto(Incident incident)
     {
+        var sla = SlaPolicy.Evaluate(incident, _sla, DateTime.UtcNow);
         return new IncidentDto
         {
+            FirstRespondedAtUtc = incident.FirstRespondedAtUtc,
+            SlaResponseDueAtUtc = sla?.ResponseDueAtUtc,
+            SlaResolutionDueAtUtc = sla?.ResolutionDueAtUtc,
+            SlaResponseBreached = sla?.ResponseBreached ?? false,
+            SlaResolutionBreached = sla?.ResolutionBreached ?? false,
             Id = incident.Id,
             Title = incident.Title,
             Description = incident.Description,

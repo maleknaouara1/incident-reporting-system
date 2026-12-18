@@ -1,0 +1,78 @@
+{
+  "name": "Incident Reporting - daily digest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "84258976-f00b-5493-a39a-f021fe9f760b",
+      "name": "Every morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "e572c873-f18e-5c53-9ebb-b6dd2213bbd7",
+      "name": "Run now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sends a message to every channel configured in the n8n container's environment\nasync function sendToChannels(helpers, text) {\n  const sent = [];\n  const errors = [];\n  const post = async (name, options) => {\n    try { await helpers.httpRequest({ method: 'POST', json: true, timeout: 10000, ...options }); sent.push(name); }\n    catch (error) { errors.push(`${name}: ${error.message}`); }\n  };\n  if ($env.SLACK_WEBHOOK_URL) await post('Slack', { url: $env.SLACK_WEBHOOK_URL, body: { text } });\n  if ($env.TEAMS_WEBHOOK_URL) await post('Teams', { url: $env.TEAMS_WEBHOOK_URL, body: { text } });\n  if ($env.TELEGRAM_BOT_TOKEN && $env.TELEGRAM_CHAT_ID) {\n    await post('Telegram', {\n      url: `https://api.telegram.org/bot${$env.TELEGRAM_BOT_TOKEN}/sendMessage`,\n      body: { chat_id: $env.TELEGRAM_CHAT_ID, text, disable_web_page_preview: true }\n    });\n  }\n  if ($env.GENERIC_WEBHOOK_URL) await post('Webhook', { url: $env.GENERIC_WEBHOOK_URL, body: { text } });\n  return { sent, errors };\n}\n\n// Morning summary of the last 24 hours, read from the Incident Reporting API\nconst digest = (await this.helpers.httpRequest({\n  method: 'GET',\n  url: `${$env.IR_API_URL}/api/integrations/digest?hours=24`,\n  headers: { 'X-Integration-Key': $env.IR_INTEGRATION_KEY },\n  json: true,\n  timeout: 15000\n})).data;\n\nconst p = digest.openByPriority || {};\nconst line = (x) => `• #${x.reference} [${x.priority}] ${x.title}\\n  ${x.url}`;\nlet text = `📊 Incidents, last ${digest.periodHours} h: ${digest.created} new, ${digest.resolved} resolved\\n` +\n  `Open: ${digest.open} (Critical ${p.Critical || 0}, High ${p.High || 0}, Medium ${p.Medium || 0}, Low ${p.Low || 0}) · unassigned: ${digest.unassigned}`;\nif (digest.slaBreached.length) text += `\\n\\n⏰ Past their SLA:\\n` + digest.slaBreached.map(line).join('\\n');\nif (digest.oldestUnassigned.length) text += `\\n\\n👀 Waiting for an engineer:\\n` + digest.oldestUnassigned.map(line).join('\\n');\ntext += `\\n\\n${digest.appUrl}/incidents`;\n\nconst { sent, errors } = await sendToChannels(this.helpers, text);\nreturn [{ json: { sent, errors, text } }];"
+      },
+      "id": "7e6b6e5d-ee19-57b5-8aef-6431cf4274f4",
+      "name": "Build and send digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Every morning": {
+      "main": [
+        [
+          {
+            "node": "Build and send digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Build and send digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "id": "313ed35ee3e65b"
+}

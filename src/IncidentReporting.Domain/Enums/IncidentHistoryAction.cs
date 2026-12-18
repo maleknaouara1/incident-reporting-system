@@ -9,5 +9,7 @@ public enum IncidentHistoryAction
     CommentAdded = 5,
     AttachmentAdded = 6,
     ClassificationChanged = 7,
-    DuplicateReported = 8
+    DuplicateReported = 8,
+    SlaBreached = 9,
+    AutomationNote = 10
 }

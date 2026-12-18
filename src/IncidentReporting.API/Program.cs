@@ -23,6 +23,8 @@ using IncidentReporting.Infrastructure.AI;
 using IncidentReporting.Infrastructure.Knowledge;
 using IncidentReporting.Application.Knowledge;
 using IncidentReporting.Infrastructure.Integrations;
+using IncidentReporting.Application.Integrations;
+using IncidentReporting.Application.Incidents.Sla;
 using IncidentReporting.Application.Common.Settings;
 using IncidentReporting.API.Filters;
 using Microsoft.AspNetCore.RateLimiting;
@@ -131,6 +133,17 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0
             }));
 
+    // n8n calls (digest, activity notes)
+    options.AddPolicy("integration", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                Window = TimeSpan.FromMinutes(1),
+                PermitLimit = 120,
+                QueueLimit = 0
+            }));
+
     options.AddPolicy("auth", httpContext =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -212,8 +225,19 @@ builder.Services.AddScoped<KnowledgeIndexer>();
 builder.Services.AddScoped<IKnowledgeSearchService, KnowledgeSearchService>();
 builder.Services.AddScoped<IKnowledgeArticleService, KnowledgeArticleService>();
 builder.Services.AddHostedService<KnowledgeIndexingService>();
+// Automation (n8n): incident events go to an outbox and are delivered signed, with retries
 builder.Services.Configure<N8nSettings>(builder.Configuration.GetSection(N8nSettings.SectionName));
-builder.Services.AddHttpClient<IN8nService, N8nService>();
+builder.Services.Configure<SlaSettings>(builder.Configuration.GetSection(SlaSettings.SectionName));
+builder.Services.Configure<IntegrationSettings>(builder.Configuration.GetSection(IntegrationSettings.SectionName));
+builder.Services.AddScoped<IIntegrationEventRepository, IntegrationEventRepository>();
+builder.Services.AddScoped<IntegrationEventPublisher>();
+builder.Services.AddScoped<IN8nService>(provider => provider.GetRequiredService<IntegrationEventPublisher>());
+builder.Services.AddHttpClient<IntegrationEventDispatcher>(client => client.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddHostedService<IntegrationEventDispatcherService>();
+builder.Services.AddScoped<SlaMonitor>();
+builder.Services.AddHostedService<SlaMonitorService>();
+builder.Services.AddScoped<AutomationService>();
+builder.Services.AddScoped<IntegrationApiKeyFilter>();
 builder.Services.Configure<EmailIntakeSettings>(builder.Configuration.GetSection(EmailIntakeSettings.SectionName));
 builder.Services.AddScoped<IEmailIncidentService, EmailIncidentService>();
 
