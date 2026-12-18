@@ -4,6 +4,9 @@ using IncidentReporting.Application.Incidents.Attachments;
 using IncidentReporting.Application.Incidents.Attachments.Dtos;
 using IncidentReporting.Application.Incidents.Dtos;
 using IncidentReporting.Application.Incidents.Services;
+using IncidentReporting.Application.Knowledge;
+using IncidentReporting.Application.Knowledge.Dtos;
+using Microsoft.AspNetCore.RateLimiting;
 using IncidentReporting.Domain.Enums;
 using Microsoft.AspNetCore.Mvc;
 namespace IncidentReporting.API.Controllers;
@@ -20,15 +23,18 @@ public class IncidentsController : ControllerBase
     private readonly IIncidentService _incidentService;
     private readonly IIncidentAttachmentService _attachmentService;
     private readonly ICurrentUserService _currentUserService;
+    private readonly IKnowledgeSearchService _knowledge;
 
     public IncidentsController(
         IIncidentService incidentService,
         IIncidentAttachmentService attachmentService,
-        ICurrentUserService currentUserService)
+        ICurrentUserService currentUserService,
+        IKnowledgeSearchService knowledge)
     {
         _incidentService = incidentService;
         _attachmentService = attachmentService;
         _currentUserService = currentUserService;
+        _knowledge = knowledge;
     }
 
     private bool IsReporter => _currentUserService.Role == UserRole.Reporter;
@@ -119,6 +125,63 @@ public async Task<ActionResult<ApiResponse<IncidentDto>>> AddComment(
 
     return Ok(response);
 }
+
+    [HttpPut("{id:guid}/classification")]
+    [Authorize(Roles = StaffRoles)]
+    public async Task<ActionResult<ApiResponse<IncidentDto>>> Reclassify(
+        Guid id,
+        ReclassifyIncidentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var response = await _incidentService.ReclassifyAsync(id, request, cancellationToken);
+        if (!response.Success)
+            return response.Message == "Incident not found." ? NotFound(response) : BadRequest(response);
+
+        return Ok(response);
+    }
+
+    // Reporters get matches among their own incidents only
+    [HttpGet("{id:guid}/similar")]
+    [EnableRateLimiting("knowledge")]
+    public async Task<ActionResult<ApiResponse<List<KnowledgeResultDto>>>> GetSimilar(
+        Guid id,
+        [FromQuery] int maxResults,
+        CancellationToken cancellationToken)
+    {
+        var response = await _knowledge.GetSimilarIncidentsAsync(id, maxResults <= 0 ? 5 : maxResults, cancellationToken);
+        if (!response.Success)
+            return NotFound(response);
+
+        return Ok(response);
+    }
+
+    [HttpGet("{id:guid}/suggestion")]
+    [Authorize(Roles = StaffRoles)]
+    [EnableRateLimiting("knowledge")]
+    public async Task<ActionResult<ApiResponse<ResolutionSuggestionDto>>> GetSuggestion(
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        var response = await _knowledge.GetSuggestionAsync(id, cancellationToken);
+        if (!response.Success)
+            return NotFound(response);
+
+        return Ok(response);
+    }
+
+    [HttpPost("{id:guid}/suggestion/feedback")]
+    [Authorize(Roles = StaffRoles)]
+    public async Task<ActionResult<ApiResponse<bool>>> SuggestionFeedback(
+        Guid id,
+        SuggestionFeedbackRequest request,
+        CancellationToken cancellationToken)
+    {
+        var response = await _knowledge.RecordSuggestionFeedbackAsync(id, request, cancellationToken);
+        if (!response.Success)
+            return NotFound(response);
+
+        return Ok(response);
+    }
 
     [HttpGet("{id:guid}/timeline")]
     [Authorize(Roles = StaffRoles)]

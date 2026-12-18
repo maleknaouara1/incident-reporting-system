@@ -32,7 +32,10 @@ public class Incident
 
     public DateTime? ClosedAtUtc { get; set; }
 
-    // AI fields (future)
+    // What fixed it, written when the incident is resolved; feeds the knowledge base
+    public string? ResolutionNotes { get; set; }
+
+    // AI fields
     public string? AiSummary { get; set; }
 
     public string? AiSuggestedResolution { get; set; }

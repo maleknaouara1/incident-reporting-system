@@ -4,6 +4,8 @@ using IncidentReporting.Application.Common.Interfaces.Repositories;
 using IncidentReporting.Application.Common.Models;
 using IncidentReporting.Application.Common.Settings;
 using IncidentReporting.Application.Incidents.Dtos;
+using IncidentReporting.Application.Knowledge;
+using IncidentReporting.Application.Knowledge.Dtos;
 using IncidentReporting.Domain.Enums;
 using IncidentReporting.Domain.Exceptions;
 using Microsoft.Extensions.Logging;
@@ -23,6 +25,7 @@ public class EmailIncidentService : IEmailIncidentService
     private readonly IEmailSender _emailSender;
     private readonly FrontendSettings _frontendSettings;
     private readonly ILogger<EmailIncidentService> _logger;
+    private readonly IKnowledgeSearchService? _knowledge;
 
     public EmailIncidentService(
         IIncidentService incidentService,
@@ -31,8 +34,10 @@ public class EmailIncidentService : IEmailIncidentService
         IOptions<EmailIntakeSettings> settings,
         IEmailSender emailSender,
         IOptions<FrontendSettings> frontendSettings,
-        ILogger<EmailIncidentService> logger)
+        ILogger<EmailIncidentService> logger,
+        IKnowledgeSearchService? knowledge = null)
     {
+        _knowledge = knowledge;
         _incidentService = incidentService;
         _incidentRepository = incidentRepository;
         _userRepository = userRepository;
@@ -79,6 +84,10 @@ public class EmailIncidentService : IEmailIncidentService
                 Errors = creatorResult.Errors
             };
         }
+
+        var duplicate = await FindDuplicateAsync(subject, body, cancellationToken);
+        if (duplicate is not null)
+            return await AddToExistingAsync(duplicate, from, subject, body, creatorResult.Data, cancellationToken);
 
         var createRequest = new CreateIncidentRequest
         {
@@ -129,6 +138,65 @@ public class EmailIncidentService : IEmailIncidentService
         }
 
         return incident;
+    }
+
+    private async Task<DuplicateMatch?> FindDuplicateAsync(string subject, string body, CancellationToken cancellationToken)
+    {
+        if (!_settings.DetectDuplicates || _knowledge is null)
+            return null;
+
+        try
+        {
+            return await _knowledge.FindOpenDuplicateAsync(
+                subject, body, TimeSpan.FromHours(Math.Max(1, _settings.DuplicateWindowHours)), cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Better a duplicate incident than a lost report
+            _logger.LogError(ex, "Duplicate detection failed; a new incident will be created.");
+            return null;
+        }
+    }
+
+    private async Task<ApiResponse<IncidentDto>> AddToExistingAsync(
+        DuplicateMatch duplicate, string from, string subject, string body, Guid reporterId, CancellationToken cancellationToken)
+    {
+        var excerpt = body.Length > 1500 ? body[..1500] + "..." : body;
+        var linked = await _incidentService.AddDuplicateReportAsync(
+            duplicate.IncidentId,
+            reporterId,
+            $"Also reported by email from {from}: {subject}{Environment.NewLine}{Environment.NewLine}{excerpt}",
+            cancellationToken);
+
+        if (!linked.Success || linked.Data is null)
+            return linked;
+
+        _logger.LogInformation(
+            "Email from {From} matches open incident {IncidentId} (similarity {Score}); added to it instead of a new incident.",
+            from, duplicate.IncidentId, duplicate.Score);
+
+        if (_settings.SendNotifications && reporterId != _settings.SystemUserId)
+        {
+            var reference = linked.Data.Id.ToString()[..8];
+            var link = $"{_frontendSettings.BaseUrl.TrimEnd('/')}/incidents/{linked.Data.Id}";
+            await TrySendAsync(
+                from,
+                $"[Incident #{reference}] Already being handled: {linked.Data.Title}",
+                string.Join(Environment.NewLine,
+                    "Hello,",
+                    "",
+                    $"This problem is already known as incident #{reference} and is being handled. Your message was added to it, so you don't need to report it again.",
+                    "",
+                    $"Follow it here: {link}"),
+                cancellationToken);
+        }
+
+        return new ApiResponse<IncidentDto>
+        {
+            Success = true,
+            Message = "Added to an existing incident about the same problem.",
+            Data = linked.Data
+        };
     }
 
     // Best effort: a mail server problem must never lose the incident that was just created

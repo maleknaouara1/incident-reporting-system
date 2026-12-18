@@ -59,6 +59,26 @@ L'API peut relever une **boîte mail dédiée** (ex. `incidents@mondomaine.com`)
 - Les emails envoyés par l'application portent l'en-tête `Auto-Submitted`, donc ils ne créent jamais d'incident en boucle.
 - Au démarrage, seuls les emails reçus dans les dernières 24 h sont pris en compte (`Mailbox__LookbackHours`).
 
+### Assistant IA et base de connaissances (RAG)
+
+Sans aucune configuration, tout fonctionne **gratuitement et sans envoyer de données à l'extérieur** :
+classement par règles FR/EN, recherche par similarité calculée sur le serveur, suggestions qui citent
+les incidents déjà résolus. Pour une IA plus fine, mettre `AI_RULES_ONLY=false` et renseigner :
+
+| Variable | Rôle |
+|---|---|
+| `AI_API_KEY` | Clé de l'API (OpenAI, Mistral, Azure OpenAI…) ; `ollama` pour un modèle local |
+| `AI_ENDPOINT` | URL compatible OpenAI, ex. `https://api.openai.com/v1` ou `http://ollama:11434/v1` |
+| `AI_MODEL` | Modèle de classement et de suggestion, ex. `gpt-4o-mini` |
+| `AI_EMBEDDING_MODEL` | Modèle d'embeddings, ex. `text-embedding-3-small` (vide = calcul local) |
+
+- **Ce que voit l'utilisateur** : en remplissant un incident, les solutions déjà connues ; sur un incident, les incidents similaires et (Engineers/Admins) une **résolution suggérée avec ses sources** et un bouton 👍/👎. Menu **Knowledge** : articles et procédures de l'équipe (visibles par tous ou par le staff seulement).
+- **Doublons** : un email qui décrit un incident déjà ouvert (72 h) est ajouté en commentaire à cet incident au lieu d'en créer un nouveau.
+- **Garde-fous** : emails, téléphones, IBAN et cartes sont masqués avant tout envoi au modèle ; un texte qui donne des ordres à l'IA (« ignore les instructions… ») est ignoré et classé par les règles ; une réponse invalide du modèle est remplacée par les règles ; les Reporters ne retrouvent jamais les incidents des autres.
+- **Mesure** : chaque décision IA est journalisée ; la page Admin **AI quality** montre le taux de classements gardés, les corrections, les attaques détectées et l'avis sur les suggestions.
+- Changer de modèle d'embeddings ré-indexe automatiquement la base (en arrière-plan, au démarrage puis toutes les 15 min). L'index tient en mémoire : adapté à une instance unique et à quelques dizaines de milliers d'incidents.
+- Avant de passer à un modèle, comparez-le aux règles sur le jeu d'évaluation `tests/IncidentReporting.UnitTests/Evaluation/triage-golden-set.json`.
+
 ## 3. Démarrer
 
 ```bash

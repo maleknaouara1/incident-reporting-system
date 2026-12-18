@@ -20,7 +20,8 @@ public class RuleBasedIncidentAnalyzer : IAiIncidentAnalyzer
         {
             "securite", "security", "piratage", "pirate", "hack", "hacked", "hacker", "phishing", "hameconnage",
             "virus", "malware", "ransomware", "rancongiciel", "intrusion", "breach", "fuite de donnees", "data leak",
-            "compromis", "compromised", "suspect", "suspicious", "spam"
+            "compromis", "compromised", "suspect", "suspicious", "spam", "antivirus", "certificat", "certificate",
+            "ssl", "tls", "menace", "threat"
         }),
         (IncidentCategory.Access, new[]
         {
@@ -31,23 +32,26 @@ public class RuleBasedIncidentAnalyzer : IAiIncidentAnalyzer
         (IncidentCategory.Database, new[]
         {
             "base de donnees", "database", "sql", "requete", "query", "deadlock", "mysql", "postgres", "postgresql",
-            "oracle", "mongodb", "sql server"
+            "oracle", "mongodb", "sql server", "deadlocks", "transaction", "transactions", "listener", "bdd", "ora"
         }),
         (IncidentCategory.Network, new[]
         {
             "reseau", "network", "vpn", "wifi", "wi-fi", "internet", "dns", "proxy", "firewall", "pare-feu",
-            "routeur", "router", "switch", "latence", "latency", "ping", "bande passante", "bandwidth", "ethernet"
+            "routeur", "router", "switch", "latence", "latency", "ping", "bande passante", "bandwidth", "ethernet",
+            "packet loss", "perte de paquets", "nslookup"
         }),
         (IncidentCategory.Infrastructure, new[]
         {
             "serveur", "server", "disque", "disk", "stockage", "storage", "cpu", "memoire", "memory", "ram", "cloud",
             "machine virtuelle", "virtual machine", "vm", "datacenter", "electricite", "power", "imprimante", "printer",
-            "sauvegarde", "backup"
+            "sauvegarde", "backup", "pc", "ordinateur", "laptop", "portable", "poste", "workstation", "scanner",
+            "climatisation", "air conditioning", "cooling", "salle serveur", "server room", "messagerie"
         }),
         (IncidentCategory.Application, new[]
         {
             "application", "appli", "logiciel", "software", "site", "website", "page", "bug", "erreur 500", "error 500",
-            "ecran", "screen", "bouton", "button", "formulaire", "form", "api", "plugin", "mise a jour", "update"
+            "ecran", "screen", "bouton", "button", "formulaire", "form", "api", "plugin", "mise a jour", "update",
+            "teams", "outlook", "excel", "export", "crm", "erp", "mobile app"
         })
     };
 
@@ -55,20 +59,25 @@ public class RuleBasedIncidentAnalyzer : IAiIncidentAnalyzer
     {
         "critique", "critical", "production arretee", "production a l'arret", "tous les utilisateurs", "all users",
         "plus personne", "nobody can", "fuite de donnees", "data leak", "data breach", "ransomware", "rancongiciel",
-        "panne generale", "totalement hors service"
+        "panne generale", "totalement hors service", "nobody", "no one", "everyone", "personne ne", "personne n'a",
+        "tout le monde", "customers cannot", "clients ne peuvent", "cannot pay", "corrompu", "corrompue", "corrupted",
+        "temperature alarm", "alarme de temperature", "cooling", "climatisation", "air conditioning", "breach",
+        "ransom", "core switch"
     };
 
     private static readonly string[] HighKeywords =
     {
         "urgent", "urgence", "bloquant", "blocking", "blocked", "bloque", "panne", "outage", "down", "crash", "plante",
         "impossible", "ne fonctionne plus", "ne marche plus", "hors service", "hs", "arret", "coupure", "inaccessible",
-        "unavailable", "asap"
+        "unavailable", "asap", "indisponible", "full", "plein", "pleine", "sature", "saturated", "expire", "expired",
+        "every workstation", "all workstations", "tous les postes", "aucun poste", "deadlocks", "phishing"
     };
 
     private static readonly string[] MediumKeywords =
     {
         "lent", "lente", "lenteur", "slow", "erreur", "error", "intermittent", "warning", "degrade", "degraded",
-        "ne fonctionne pas", "ne marche pas", "not working", "echec", "failed", "failure"
+        "ne fonctionne pas", "ne marche pas", "not working", "echec", "failed", "failure", "timeout", "times out",
+        "ne demarre plus", "ne se lance plus", "crashes", "echoue", "echouee"
     };
 
     // Words that say "something is wrong": without one of them (or a security keyword) it's not an incident
@@ -78,8 +87,24 @@ public class RuleBasedIncidentAnalyzer : IAiIncidentAnalyzer
         "ne fonctionne pas", "ne fonctionne plus", "ne marche pas", "ne marche plus", "not working", "doesn't work",
         "bloque", "blocked", "down", "crash", "plante", "lent", "lente", "lenteur", "slow", "echec", "failed", "failure",
         "hs", "hors service", "coupure", "inaccessible", "unavailable", "urgent", "alerte", "alert", "anomalie",
-        "dysfonctionnement", "broken", "casse", "perdu", "lost"
+        "dysfonctionnement", "broken", "casse", "perdu", "lost", "failing", "fails", "fail", "echoue", "echouee",
+        "oublie", "forgot", "forgotten", "denied", "refuse", "full", "plein", "pleine", "sature", "saturated",
+        "out of memory", "timeout", "times out", "expire", "expired", "corrompu", "corrompue", "corrupted", "disparu",
+        "missing", "never arrives", "n'arrive pas", "ne recois plus", "ne demarre plus", "ne se lance plus",
+        "ne s'allume plus", "won't start", "does not start", "loop", "boucle", "packet loss", "perte de paquets",
+        "do not resolve", "does not resolve", "error 500", "erreur 500", "stopped", "alarm", "alarme", "deadlock",
+        "deadlocks", "cannot", "can't", "unable", "ne peux plus", "ne peut plus", "ne peux pas", "plus d'internet",
+        "pas d'internet", "no internet", "no network", "pas de reseau", "eteint", "indisponible", "crashes",
+        "ne fait rien", "infected", "infecte", "encrypted", "chiffres", "locked", "verrouille", "suspect", "suspicious"
     };
+
+    // Small, cosmetic or single-device problems: never above Medium unless something critical is said
+    private static readonly string[] MinorKeywords =
+    {
+        "imprimante", "printer", "scanner", "bouton", "button", "formulaire", "cosmetique", "cosmetic", "typo", "faute"
+    };
+
+    public const string ModelName = "keyword-rules-v2";
 
     private static readonly Dictionary<string, Regex> PatternCache = new();
 
@@ -100,6 +125,9 @@ public class RuleBasedIncidentAnalyzer : IAiIncidentAnalyzer
         if (critical.Count > 0) priority = IncidentPriority.Critical;
         else if (high.Count > 0) priority = IncidentPriority.High;
         else if (medium.Count > 0) priority = IncidentPriority.Medium;
+
+        if (priority == IncidentPriority.High && Matches(text, MinorKeywords).Count > 0)
+            priority = IncidentPriority.Medium;
 
         // Security issues are never treated as minor
         if (category == IncidentCategory.Security && priority < IncidentPriority.High)
@@ -123,7 +151,9 @@ public class RuleBasedIncidentAnalyzer : IAiIncidentAnalyzer
             ConfidenceScore = Confidence,
             Sentiment = priority >= IncidentPriority.High ? "Negative" : "Neutral",
             KeyPhrases = keyPhrases,
-            IsUrgent = priority >= IncidentPriority.High
+            IsUrgent = priority >= IncidentPriority.High,
+            Provider = "rules",
+            Model = ModelName
         };
 
         return Task.FromResult(result);

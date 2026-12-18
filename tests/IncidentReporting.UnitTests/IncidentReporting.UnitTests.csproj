@@ -26,4 +26,8 @@
     <ProjectReference Include="..\..\src\IncidentReporting.Infrastructure\IncidentReporting.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="Evaluation/triage-golden-set.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

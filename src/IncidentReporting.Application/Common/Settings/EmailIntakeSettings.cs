@@ -21,4 +21,9 @@ public class EmailIntakeSettings
 
     // Email the assigned Engineer, and acknowledge registered senders
     public bool SendNotifications { get; set; } = true;
+
+    // A new email about an open incident of the last hours is added to it instead of opening another one
+    public bool DetectDuplicates { get; set; } = true;
+
+    public int DuplicateWindowHours { get; set; } = 72;
 }

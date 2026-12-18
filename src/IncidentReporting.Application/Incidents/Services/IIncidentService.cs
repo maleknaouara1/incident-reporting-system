@@ -36,6 +36,20 @@ public interface IIncidentService
     AddIncidentCommentRequest request,
     CancellationToken cancellationToken = default);
 
+    // Staff correction of the category / priority (also records whether the AI was right)
+    Task<ApiResponse<IncidentDto>> ReclassifyAsync(
+        Guid incidentId,
+        ReclassifyIncidentRequest request,
+        CancellationToken cancellationToken = default);
+
+    // Another report of an open incident (e.g. a second email about the same outage):
+    // kept as a comment from that reporter instead of a new incident
+    Task<ApiResponse<IncidentDto>> AddDuplicateReportAsync(
+        Guid incidentId,
+        Guid reportedByUserId,
+        string report,
+        CancellationToken cancellationToken = default);
+
     Task<ApiResponse<List<IncidentHistoryDto>>> GetTimelineAsync(
         Guid incidentId,
         CancellationToken cancellationToken = default);
