@@ -25,6 +25,8 @@ using IncidentReporting.Application.Knowledge;
 using IncidentReporting.Infrastructure.Integrations;
 using IncidentReporting.Application.Integrations;
 using IncidentReporting.Application.Incidents.Sla;
+using IncidentReporting.Application.Incidents.Major;
+using IncidentReporting.Application.Insights;
 using IncidentReporting.Application.Common.Settings;
 using IncidentReporting.API.Filters;
 using Microsoft.AspNetCore.RateLimiting;
@@ -238,6 +240,16 @@ builder.Services.AddScoped<SlaMonitor>();
 builder.Services.AddHostedService<SlaMonitorService>();
 builder.Services.AddScoped<AutomationService>();
 builder.Services.AddScoped<IntegrationApiKeyFilter>();
+
+// Insights: waves of reports become major incidents, trends, outside events (via n8n)
+builder.Services.Configure<StormSettings>(builder.Configuration.GetSection(StormSettings.SectionName));
+builder.Services.Configure<InsightsSettings>(builder.Configuration.GetSection(InsightsSettings.SectionName));
+builder.Services.AddScoped<IncidentSimilarity>();
+builder.Services.AddScoped<StormDetector>();
+builder.Services.AddHostedService<StormMonitorService>();
+builder.Services.AddScoped<IExternalSignalRepository, ExternalSignalRepository>();
+builder.Services.AddScoped<ExternalSignalService>();
+builder.Services.AddScoped<InsightsService>();
 builder.Services.Configure<EmailIntakeSettings>(builder.Configuration.GetSection(EmailIntakeSettings.SectionName));
 builder.Services.AddScoped<IEmailIncidentService, EmailIncidentService>();
 

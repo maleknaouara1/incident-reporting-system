@@ -22,4 +22,14 @@ public interface IN8nService
         int targetMinutes,
         DateTime dueAtUtc,
         CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    Task NotifyMajorIncidentAsync(
+        IncidentDto majorIncident,
+        int childCount,
+        int reporterCount,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    Task NotifyExternalSignalAsync(
+        Insights.Dtos.ExternalSignalDto signal,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

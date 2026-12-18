@@ -11,5 +11,9 @@ public enum IncidentHistoryAction
     ClassificationChanged = 7,
     DuplicateReported = 8,
     SlaBreached = 9,
-    AutomationNote = 10
+    AutomationNote = 10,
+    MajorIncidentDetected = 11,
+    LinkedToMajorIncident = 12,
+    DetachedFromMajorIncident = 13,
+    ResolvedWithMajorIncident = 14
 }

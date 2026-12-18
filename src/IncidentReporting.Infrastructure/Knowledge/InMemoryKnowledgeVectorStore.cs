@@ -44,6 +44,15 @@ public sealed class InMemoryKnowledgeVectorStore : IKnowledgeVectorStore
             .ToList();
     }
 
+    public async Task<float[]?> GetVectorAsync(KnowledgeSourceType sourceType, Guid sourceId, CancellationToken cancellationToken = default)
+    {
+        await EnsureLoadedAsync(cancellationToken);
+        lock (_sync)
+            return _sources.TryGetValue((sourceType, sourceId), out var chunks) && chunks.Count > 0
+                ? chunks.OrderBy(c => c.Info.ChunkIndex).First().Vector
+                : null;
+    }
+
     public void ReplaceSource(KnowledgeSourceType sourceType, Guid sourceId, IReadOnlyList<(KnowledgeChunkInfo Info, float[] Vector)> chunks)
     {
         lock (_sync)

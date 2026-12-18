@@ -104,6 +104,10 @@ L'API publie des **événements signés** (création, assignation, changement de
    `docker compose exec n8n n8n publish:workflow --id=<id>` (les id s'affichent avec `n8n list:workflow`).
 5. Dans l'application, menu **Automation** (Admin) → **Send test event** : un message « Test event received » doit arriver sur vos canaux.
 
+**Vagues d'incidents et veille externe** (phase 3) :
+- 3 signalements similaires venant d'au moins 2 personnes en 30 minutes deviennent un **incident majeur** (assigné, annoncé « 🔥 Major incident ») ; les signalements suivants du même problème s'y rattachent, et résoudre l'incident majeur résout tous ses signalements. Un Engineer peut détacher un signalement rattaché à tort.
+- Importer aussi `provider-status.json` (pages de statut GitHub, Cloudflare, Atlassian, Zoom, toutes les 5 min) et `cisa-kev.json` (vulnérabilités activement exploitées, chaque matin). `TECH_WATCHLIST` liste vos technologies : seules les pannes et failles qui les citent sont annoncées ; tout reste visible dans la page **Insights**, et un incident qui cite un fournisseur en panne au même moment l'affiche comme cause possible.
+
 Les workflows se modifient librement dans n8n (filtres, texte, Jira, GitHub…). Toute requête sans signature valide est refusée (401) ; n8n rappelle l'API avec l'en-tête `X-Integration-Key` uniquement sur `/api/integrations/*`.
 
 ## 3. Démarrer

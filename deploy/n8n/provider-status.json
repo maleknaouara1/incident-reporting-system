@@ -1,0 +1,78 @@
+{
+  "name": "Incident Reporting - provider status",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "2913be2e-b952-5e3b-903c-a7839f20bf39",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "c6c97bcb-9b53-5d1b-8acd-f28f79e4d4f4",
+      "name": "Run now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sends a batch to the Incident Reporting API (X-Integration-Key)\nasync function postSignals(helpers, body) {\n  const response = await helpers.httpRequest({\n    method: 'POST',\n    url: `${$env.IR_API_URL}/api/integrations/external-signals`,\n    headers: { 'X-Integration-Key': $env.IR_INTEGRATION_KEY },\n    body,\n    json: true,\n    timeout: 20000\n  });\n  return response.data;\n}\n\n// Public status pages (Atlassian Statuspage format). Override with STATUS_PAGES=\"Name|https://status.example.com,...\"\nconst pages = ($env.STATUS_PAGES || 'GitHub|https://www.githubstatus.com,Cloudflare|https://www.cloudflarestatus.com,Atlassian|https://status.atlassian.com,Zoom|https://status.zoom.us')\n  .split(',').map(s => s.trim()).filter(Boolean)\n  .map(s => { const [name, url] = s.split('|'); return { name: name.trim(), url: (url || '').trim().replace(/\\/$/, '') }; })\n  .filter(p => p.name && p.url);\n\nconst results = [];\nfor (const page of pages) {\n  try {\n    const summary = await this.helpers.httpRequest({ method: 'GET', url: `${page.url}/api/v2/summary.json`, json: true, timeout: 15000 });\n    const signals = (summary.incidents || []).map(incident => ({\n      externalKey: incident.id,\n      title: incident.name,\n      severity: incident.impact || 'none',\n      url: incident.shortlink || page.url,\n      description: ((incident.incident_updates || [])[0]?.body || '').slice(0, 1000),\n      components: (incident.components || []).map(c => c.name),\n      startedAtUtc: incident.created_at\n    }));\n    // replaceActive: what the page no longer lists is marked resolved\n    const result = await postSignals(this.helpers, { source: page.name, kind: 1, replaceActive: true, signals });\n    results.push({ json: { source: page.name, active: signals.length, ...result } });\n  } catch (error) {\n    results.push({ json: { source: page.name, error: error.message } });\n  }\n}\nreturn results;"
+      },
+      "id": "f8e1d9e1-4d4c-577e-b2ac-4a63f50ee28d",
+      "name": "Read status pages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "Read status pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Read status pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "id": "2205b8b5b0ee5a"
+}

@@ -22,6 +22,10 @@ public class IncidentDto
 
     public IncidentSource Source { get; set; }
 
+    public bool IsMajor { get; set; }
+
+    public Guid? ParentIncidentId { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 
     public DateTime? UpdatedAtUtc { get; set; }

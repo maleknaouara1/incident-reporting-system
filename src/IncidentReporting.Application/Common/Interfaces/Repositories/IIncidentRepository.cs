@@ -30,6 +30,15 @@ public interface IIncidentRepository
 
     Task<int> CountCreatedSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken = default);
 
+    // Incidents created in [fromUtc, toUtc), read only
+    Task<List<Incident>> GetCreatedBetweenAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default);
+
+    // Incidents resolved in [fromUtc, toUtc), read only
+    Task<List<Incident>> GetResolvedBetweenAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default);
+
+    // Tracked: resolving a major incident resolves its children
+    Task<List<Incident>> GetChildrenAsync(Guid parentIncidentId, CancellationToken cancellationToken = default);
+
     Task<int> CountResolvedSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken = default);
 
     // Number of Assigned or In Progress incidents per assignee (a measure of current workload)

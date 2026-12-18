@@ -1,0 +1,78 @@
+{
+  "name": "Incident Reporting - exploited vulnerabilities",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "id": "84258976-f00b-5493-a39a-f021fe9f760b",
+      "name": "Every morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "aadd5956-50d4-5f9b-bfc8-10d16222bf58",
+      "name": "Run now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sends a batch to the Incident Reporting API (X-Integration-Key)\nasync function postSignals(helpers, body) {\n  const response = await helpers.httpRequest({\n    method: 'POST',\n    url: `${$env.IR_API_URL}/api/integrations/external-signals`,\n    headers: { 'X-Integration-Key': $env.IR_INTEGRATION_KEY },\n    body,\n    json: true,\n    timeout: 20000\n  });\n  return response.data;\n}\n\n// CISA Known Exploited Vulnerabilities: vulnerabilities attackers are using now.\n// Only the ones added in the last KEV_LOOKBACK_DAYS days (default 3) are sent; the API flags\n// those matching the company's technology watchlist and alerts on them.\nconst days = Number($env.KEV_LOOKBACK_DAYS || 3);\nconst feed = await this.helpers.httpRequest({\n  method: 'GET',\n  url: 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json',\n  headers: { 'User-Agent': 'incident-reporting-n8n' },\n  json: true,\n  timeout: 30000\n});\nconst since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);\nconst recent = (feed.vulnerabilities || []).filter(v => v.dateAdded >= since);\nconst signals = recent.map(v => ({\n  externalKey: v.cveID,\n  title: `${v.vendorProject} ${v.product}: ${v.vulnerabilityName}`,\n  description: v.shortDescription,\n  severity: v.knownRansomwareCampaignUse === 'Known' ? 'ransomware' : 'exploited',\n  url: `https://nvd.nist.gov/vuln/detail/${v.cveID}`,\n  components: [v.vendorProject, v.product],\n  startedAtUtc: `${v.dateAdded}T00:00:00Z`\n}));\n\nlet created = 0, alerted = 0;\nfor (let i = 0; i < signals.length; i += 500) {\n  const result = await postSignals(this.helpers, { source: 'CISA KEV', kind: 2, replaceActive: false, signals: signals.slice(i, i + 500) });\n  created += result.created; alerted += result.alerted;\n}\nreturn [{ json: { catalog: (feed.vulnerabilities || []).length, recent: recent.length, created, alerted } }];"
+      },
+      "id": "7e9d20fd-a230-5a08-936a-4d1c7c8fe4a0",
+      "name": "Read CISA KEV",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Every morning": {
+      "main": [
+        [
+          {
+            "node": "Read CISA KEV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Read CISA KEV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "id": "f22fdaec5bd054"
+}
