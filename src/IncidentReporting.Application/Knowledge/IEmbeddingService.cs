@@ -12,6 +12,9 @@ public interface IEmbeddingService
     // Score from which two reports are considered the same problem
     double DuplicateThreshold { get; }
 
+    // Score from which reports are grouped into the same wave (between related and duplicate)
+    double ClusterThreshold { get; }
+
     // Score from which a result is worth showing at all
     double RelatedThreshold { get; }
 

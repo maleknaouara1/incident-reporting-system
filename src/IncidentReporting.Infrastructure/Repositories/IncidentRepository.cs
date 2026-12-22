@@ -166,6 +166,21 @@ public Task<List<Incident>> GetOpenAsync(CancellationToken cancellationToken = d
         .OrderBy(x => x.CreatedAtUtc)
         .ToListAsync(cancellationToken);
 
+public Task<List<Incident>> GetCreatedBetweenAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default) =>
+    _context.Incidents.AsNoTracking()
+        .Where(x => x.CreatedAtUtc >= fromUtc && x.CreatedAtUtc < toUtc)
+        .ToListAsync(cancellationToken);
+
+public Task<List<Incident>> GetResolvedBetweenAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default) =>
+    _context.Incidents.AsNoTracking()
+        .Where(x => x.ResolvedAtUtc != null && x.ResolvedAtUtc >= fromUtc && x.ResolvedAtUtc < toUtc)
+        .ToListAsync(cancellationToken);
+
+public Task<List<Incident>> GetChildrenAsync(Guid parentIncidentId, CancellationToken cancellationToken = default) =>
+    _context.Incidents
+        .Where(x => x.ParentIncidentId == parentIncidentId)
+        .ToListAsync(cancellationToken);
+
 public Task<int> CountCreatedSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken = default) =>
     _context.Incidents.CountAsync(x => x.CreatedAtUtc >= sinceUtc, cancellationToken);
 

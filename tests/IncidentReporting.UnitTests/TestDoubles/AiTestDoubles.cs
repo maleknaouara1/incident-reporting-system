@@ -106,6 +106,15 @@ public sealed class SimpleIncidentRepository : IIncidentRepository
     public Task<List<Incident>> GetOpenAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(Items.Where(i => i.Status is not (IncidentStatus.Resolved or IncidentStatus.Closed)).ToList());
 
+    public Task<List<Incident>> GetCreatedBetweenAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.Where(i => i.CreatedAtUtc >= fromUtc && i.CreatedAtUtc < toUtc).ToList());
+
+    public Task<List<Incident>> GetResolvedBetweenAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.Where(i => i.ResolvedAtUtc >= fromUtc && i.ResolvedAtUtc < toUtc).ToList());
+
+    public Task<List<Incident>> GetChildrenAsync(Guid parentIncidentId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.Where(i => i.ParentIncidentId == parentIncidentId).ToList());
+
     public Task<int> CountCreatedSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken = default) =>
         Task.FromResult(Items.Count(i => i.CreatedAtUtc >= sinceUtc));
 
@@ -176,6 +185,9 @@ public sealed class ListVectorStore : IKnowledgeVectorStore
             .OrderByDescending(h => h.Score)
             .Take(maxResults)
             .ToList());
+
+    public Task<float[]?> GetVectorAsync(KnowledgeSourceType sourceType, Guid sourceId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_sources.TryGetValue((sourceType, sourceId), out var chunks) && chunks.Count > 0 ? chunks[0].Vector : null);
 
     public void ReplaceSource(KnowledgeSourceType sourceType, Guid sourceId, IReadOnlyList<(KnowledgeChunkInfo Info, float[] Vector)> chunks) =>
         _sources[(sourceType, sourceId)] = chunks.ToList();

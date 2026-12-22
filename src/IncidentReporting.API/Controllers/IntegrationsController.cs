@@ -2,6 +2,8 @@ using IncidentReporting.API.Filters;
 using IncidentReporting.Application.Common.Models;
 using IncidentReporting.Application.Integrations;
 using IncidentReporting.Application.Integrations.Dtos;
+using IncidentReporting.Application.Insights;
+using IncidentReporting.Application.Insights.Dtos;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -17,10 +19,20 @@ namespace IncidentReporting.API.Controllers;
 public class IntegrationsController : ControllerBase
 {
     private readonly AutomationService _automation;
+    private readonly ExternalSignalService _signals;
 
-    public IntegrationsController(AutomationService automation)
+    public IntegrationsController(AutomationService automation, ExternalSignalService signals)
     {
         _automation = automation;
+        _signals = signals;
+    }
+
+    // Provider outages and exploited vulnerabilities collected by the n8n watch workflows
+    [HttpPost("external-signals")]
+    public async Task<ActionResult<ApiResponse<ExternalSignalBatchResult>>> PostExternalSignals(ExternalSignalBatchRequest request, CancellationToken cancellationToken)
+    {
+        var response = await _signals.IngestAsync(request, cancellationToken);
+        return response.Success ? Ok(response) : BadRequest(response);
     }
 
     [HttpGet("digest")]

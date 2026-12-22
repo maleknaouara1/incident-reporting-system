@@ -406,6 +406,10 @@ public async Task<ApiResponse<IncidentDto>> UpdateStatusAsync(
     if (request.Status is IncidentStatus.Resolved or IncidentStatus.Closed)
         _knowledgeIndexQueue?.EnqueueIncident(incident.Id);
 
+    // Fixing a major incident fixes every report it grouped
+    if (incident.IsMajor && request.Status == IncidentStatus.Resolved)
+        await ResolveChildrenAsync(incident, cancellationToken);
+
     return new ApiResponse<IncidentDto>
     {
         Success = true,
@@ -673,6 +677,85 @@ private async Task LogTriageAsync(Incident incident, AiAnalysisResultDto aiResul
     }, cancellationToken);
 }
 
+public async Task<ApiResponse<IncidentDto>> DetachFromMajorAsync(
+    Guid incidentId,
+    CancellationToken cancellationToken = default)
+{
+    var incident = await _incidentRepository.GetByIdAsync(incidentId, cancellationToken);
+    if (incident is null)
+    {
+        return new ApiResponse<IncidentDto>
+        {
+            Success = false,
+            Message = "Incident not found.",
+            Errors = new List<string> { "No incident exists with the provided id." }
+        };
+    }
+
+    if (incident.ParentIncidentId is not Guid parentId)
+    {
+        return new ApiResponse<IncidentDto>
+        {
+            Success = false,
+            Message = "This incident is not part of a major incident.",
+            Errors = new List<string> { "Nothing to detach." }
+        };
+    }
+
+    incident.ParentIncidentId = null;
+    incident.ExcludedFromStorms = true;
+    incident.UpdatedAtUtc = DateTime.UtcNow;
+    incident.Histories.Add(new IncidentHistory
+    {
+        Id = Guid.NewGuid(),
+        IncidentId = incident.Id,
+        Action = IncidentHistoryAction.DetachedFromMajorIncident,
+        Description = $"Detached from major incident #{parentId.ToString()[..8]}: a different problem.",
+        OldValue = parentId.ToString(),
+        ChangedByUserId = _currentUserService.UserId,
+        CreatedAtUtc = DateTime.UtcNow
+    });
+
+    await _incidentRepository.UpdateAsync(incident, cancellationToken);
+
+    return new ApiResponse<IncidentDto>
+    {
+        Success = true,
+        Message = "Incident detached from the major incident.",
+        Data = MapToDto(incident)
+    };
+}
+
+private async Task ResolveChildrenAsync(Incident major, CancellationToken cancellationToken)
+{
+    var now = DateTime.UtcNow;
+    var reference = major.Id.ToString()[..8];
+    foreach (var child in await _incidentRepository.GetChildrenAsync(major.Id, cancellationToken))
+    {
+        if (child.Status is IncidentStatus.Resolved or IncidentStatus.Closed)
+            continue;
+
+        var oldStatus = child.Status;
+        child.Status = IncidentStatus.Resolved;
+        child.ResolvedAtUtc = now;
+        child.UpdatedAtUtc = now;
+        child.ResolutionNotes ??= major.ResolutionNotes ?? $"Resolved with major incident #{reference}.";
+        child.Histories.Add(new IncidentHistory
+        {
+            Id = Guid.NewGuid(),
+            IncidentId = child.Id,
+            Action = IncidentHistoryAction.ResolvedWithMajorIncident,
+            Description = $"Resolved together with major incident #{reference}.",
+            OldValue = oldStatus.ToString(),
+            NewValue = IncidentStatus.Resolved.ToString(),
+            ChangedByUserId = _currentUserService.UserId,
+            CreatedAtUtc = now
+        });
+        await _incidentRepository.UpdateAsync(child, cancellationToken);
+        _knowledgeIndexQueue?.EnqueueIncident(child.Id);
+    }
+}
+
 public async Task<ApiResponse<List<IncidentHistoryDto>>> GetTimelineAsync(
     Guid incidentId,
     CancellationToken cancellationToken = default)
@@ -729,6 +812,8 @@ public async Task<ApiResponse<List<IncidentHistoryDto>>> GetTimelineAsync(
             CreatedByUserId = incident.CreatedByUserId,
             AssignedToUserId = incident.AssignedToUserId,
             Source = incident.Source,
+            IsMajor = incident.IsMajor,
+            ParentIncidentId = incident.ParentIncidentId,
             CreatedAtUtc = incident.CreatedAtUtc,
             UpdatedAtUtc = incident.UpdatedAtUtc,
             ResolvedAtUtc = incident.ResolvedAtUtc,

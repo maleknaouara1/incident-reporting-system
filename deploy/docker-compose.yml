@@ -80,6 +80,8 @@ services:
       N8n__WebhookUrl: http://n8n:5678/webhook/incident-events
       N8n__SigningSecret: ${AUTOMATION_SIGNING_SECRET:-}
       Integrations__ApiKey: ${AUTOMATION_API_KEY:-}
+      # Vendors / products you use: exploited vulnerabilities and outages naming them are alerted
+      Insights__TechnologyWatchlist: ${TECH_WATCHLIST:-}
     volumes:
       - attachments:/app/App_Data
     depends_on:
@@ -120,6 +122,7 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       GENERIC_WEBHOOK_URL: ${GENERIC_WEBHOOK_URL:-}
+      STATUS_PAGES: ${STATUS_PAGES:-}
     ports:
       - "127.0.0.1:5678:5678"
     volumes:

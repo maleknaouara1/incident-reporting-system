@@ -9,7 +9,8 @@ namespace IncidentReporting.Infrastructure.Knowledge;
 // thanks to the FR/EN vocabulary of TextTokenizer.
 public sealed class LocalHashingEmbeddingService : IEmbeddingService
 {
-    public const string Model = "local-hash-v1";
+    // v2: French/English expressions ("hors service", "mot de passe"). A new version re-indexes everything.
+    public const string Model = "local-hash-v2";
     public const int Dimensions = 1024;
 
     private const float WordWeight = 1.0f;
@@ -24,6 +25,8 @@ public sealed class LocalHashingEmbeddingService : IEmbeddingService
     public double DuplicateThreshold => 0.6;
 
     public double RelatedThreshold => 0.18;
+
+    public double ClusterThreshold => 0.5;
 
     public Task<IReadOnlyList<float[]>> EmbedAsync(IReadOnlyList<string> texts, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<float[]>>(texts.Select(Embed).ToList());

@@ -6,6 +6,8 @@ using IncidentReporting.Application.Incidents.Dtos;
 using IncidentReporting.Application.Incidents.Services;
 using IncidentReporting.Application.Knowledge;
 using IncidentReporting.Application.Knowledge.Dtos;
+using IncidentReporting.Application.Insights;
+using IncidentReporting.Application.Insights.Dtos;
 using Microsoft.AspNetCore.RateLimiting;
 using IncidentReporting.Domain.Enums;
 using Microsoft.AspNetCore.Mvc;
@@ -24,13 +26,16 @@ public class IncidentsController : ControllerBase
     private readonly IIncidentAttachmentService _attachmentService;
     private readonly ICurrentUserService _currentUserService;
     private readonly IKnowledgeSearchService _knowledge;
+    private readonly InsightsService _insights;
 
     public IncidentsController(
         IIncidentService incidentService,
         IIncidentAttachmentService attachmentService,
         ICurrentUserService currentUserService,
-        IKnowledgeSearchService knowledge)
+        IKnowledgeSearchService knowledge,
+        InsightsService insights)
     {
+        _insights = insights;
         _incidentService = incidentService;
         _attachmentService = attachmentService;
         _currentUserService = currentUserService;
@@ -181,6 +186,24 @@ public async Task<ActionResult<ApiResponse<IncidentDto>>> AddComment(
             return NotFound(response);
 
         return Ok(response);
+    }
+
+    // Major incident parent / children, and outside events that may explain it
+    [HttpGet("{id:guid}/related")]
+    [Authorize(Roles = StaffRoles)]
+    public async Task<ActionResult<ApiResponse<RelatedIncidentsDto>>> GetRelated(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await _insights.GetRelatedAsync(id, cancellationToken);
+        return response.Success ? Ok(response) : NotFound(response);
+    }
+
+    [HttpPost("{id:guid}/detach")]
+    [Authorize(Roles = StaffRoles)]
+    public async Task<ActionResult<ApiResponse<IncidentDto>>> DetachFromMajor(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await _incidentService.DetachFromMajorAsync(id, cancellationToken);
+        if (response.Success) return Ok(response);
+        return response.Message == "Incident not found." ? NotFound(response) : BadRequest(response);
     }
 
     [HttpGet("{id:guid}/timeline")]

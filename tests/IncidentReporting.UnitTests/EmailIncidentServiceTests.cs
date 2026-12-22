@@ -87,6 +87,15 @@ public class EmailIncidentServiceTests
 
         public Task<int> CountResolvedSinceAsync(DateTime sinceUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
 
+        public Task<List<Incident>> GetCreatedBetweenAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new List<Incident>());
+
+        public Task<List<Incident>> GetResolvedBetweenAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new List<Incident>());
+
+        public Task<List<Incident>> GetChildrenAsync(Guid parentIncidentId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new List<Incident>());
+
         public Task<Dictionary<Guid, int>> GetOpenAssignmentCountsAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(new Dictionary<Guid, int>());
     }

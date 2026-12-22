@@ -52,6 +52,8 @@ public class IncidentConfiguration : IEntityTypeConfiguration<Incident>
         builder.Property(x => x.SourceMessageId)
             .HasMaxLength(450);
 
+        builder.HasIndex(x => x.ParentIncidentId);
+
         builder.HasIndex(x => x.SourceMessageId)
             .IsUnique()
             .HasFilter("[SourceMessageId] IS NOT NULL");

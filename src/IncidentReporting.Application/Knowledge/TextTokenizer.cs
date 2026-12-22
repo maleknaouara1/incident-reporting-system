@@ -51,6 +51,19 @@ public static partial class TextTokenizer
         ["site"] = "website", ["web"] = "website"
     };
 
+    // Multi-word expressions with one meaning, rewritten before splitting into words
+    private static readonly (Regex Pattern, string Replacement)[] Phrases =
+    {
+        (new Regex(@"\bhors[ -]service\b", RegexOptions.Compiled), " down "),
+        (new Regex(@"\bne (fonctionne|marche|repond) (plus|pas)\b", RegexOptions.Compiled), " down "),
+        (new Regex(@"\b(not|isn't|is not|doesn't|does not) work(ing|s)?\b", RegexOptions.Compiled), " down "),
+        (new Regex(@"\bmots? de passe\b", RegexOptions.Compiled), " password "),
+        (new Regex(@"\bbases? de donnees\b", RegexOptions.Compiled), " database "),
+        (new Regex(@"\bacces refuse\b|\baccess denied\b", RegexOptions.Compiled), " access locked "),
+        (new Regex(@"\bpas d'internet\b|\bplus d'internet\b|\bno internet\b", RegexOptions.Compiled), " network down "),
+        (new Regex(@"\bcompte (bloque|verrouille)\b|\baccount locked\b|\blocked out\b", RegexOptions.Compiled), " access locked ")
+    };
+
     private static readonly string[] Suffixes = { "ements", "ement", "ations", "ation", "ing", "ed", "es", "s", "x" };
 
     public static string Normalize(string? text)
@@ -72,7 +85,11 @@ public static partial class TextTokenizer
     public static List<string> Tokens(string? text)
     {
         var tokens = new List<string>();
-        foreach (Match match in WordPattern().Matches(Normalize(text)))
+        var normalized = Normalize(text);
+        foreach (var (pattern, replacement) in Phrases)
+            normalized = pattern.Replace(normalized, replacement);
+
+        foreach (Match match in WordPattern().Matches(normalized))
         {
             var word = match.Value.Trim('-', '_', '.');
             if (word.Length < 2 || StopWords.Contains(word))

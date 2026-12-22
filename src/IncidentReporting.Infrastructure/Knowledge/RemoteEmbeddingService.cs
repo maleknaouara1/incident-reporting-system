@@ -19,6 +19,7 @@ public sealed class RemoteEmbeddingService : IEmbeddingService
         // Neural embeddings score related texts higher than the hashing ones
         DuplicateThreshold = settings.Value.ProviderName == "ollama" ? 0.88 : 0.85;
         RelatedThreshold = 0.4;
+        ClusterThreshold = 0.75;
     }
 
     public string ModelId { get; }
@@ -28,6 +29,8 @@ public sealed class RemoteEmbeddingService : IEmbeddingService
     public double DuplicateThreshold { get; }
 
     public double RelatedThreshold { get; }
+
+    public double ClusterThreshold { get; }
 
     public async Task<IReadOnlyList<float[]>> EmbedAsync(IReadOnlyList<string> texts, CancellationToken cancellationToken = default)
     {
