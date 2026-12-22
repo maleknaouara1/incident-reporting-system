@@ -8,6 +8,8 @@ using IncidentReporting.Application.Knowledge;
 using IncidentReporting.Application.Knowledge.Dtos;
 using IncidentReporting.Application.Insights;
 using IncidentReporting.Application.Insights.Dtos;
+using IncidentReporting.Application.Copilot;
+using IncidentReporting.Application.Copilot.Dtos;
 using Microsoft.AspNetCore.RateLimiting;
 using IncidentReporting.Domain.Enums;
 using Microsoft.AspNetCore.Mvc;
@@ -27,15 +29,18 @@ public class IncidentsController : ControllerBase
     private readonly ICurrentUserService _currentUserService;
     private readonly IKnowledgeSearchService _knowledge;
     private readonly InsightsService _insights;
+    private readonly CopilotService _copilot;
 
     public IncidentsController(
         IIncidentService incidentService,
         IIncidentAttachmentService attachmentService,
         ICurrentUserService currentUserService,
         IKnowledgeSearchService knowledge,
-        InsightsService insights)
+        InsightsService insights,
+        CopilotService copilot)
     {
         _insights = insights;
+        _copilot = copilot;
         _incidentService = incidentService;
         _attachmentService = attachmentService;
         _currentUserService = currentUserService;
@@ -195,6 +200,37 @@ public async Task<ActionResult<ApiResponse<IncidentDto>>> AddComment(
     {
         var response = await _insights.GetRelatedAsync(id, cancellationToken);
         return response.Success ? Ok(response) : NotFound(response);
+    }
+
+    // Engineer copilot: answers about this incident with read-only lookups; it never changes anything
+    [HttpPost("{id:guid}/copilot")]
+    [Authorize(Roles = StaffRoles)]
+    [EnableRateLimiting("copilot")]
+    public async Task<ActionResult<ApiResponse<CopilotReplyDto>>> AskCopilot(Guid id, CopilotRequest request, CancellationToken cancellationToken)
+    {
+        var response = await _copilot.AskAsync(id, request, cancellationToken);
+        if (response.Success) return Ok(response);
+        return response.Message == "Incident not found." ? NotFound(response) : BadRequest(response);
+    }
+
+    // Drafts for a person to edit: posting or saving them goes through the normal endpoints
+    [HttpPost("{id:guid}/drafts/reply")]
+    [Authorize(Roles = StaffRoles)]
+    [EnableRateLimiting("copilot")]
+    public async Task<ActionResult<ApiResponse<DraftDto>>> DraftReply(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await _copilot.DraftReplyAsync(id, cancellationToken);
+        return response.Success ? Ok(response) : NotFound(response);
+    }
+
+    [HttpPost("{id:guid}/drafts/postmortem")]
+    [Authorize(Roles = StaffRoles)]
+    [EnableRateLimiting("copilot")]
+    public async Task<ActionResult<ApiResponse<DraftDto>>> DraftPostmortem(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await _copilot.DraftPostmortemAsync(id, cancellationToken);
+        if (response.Success) return Ok(response);
+        return response.Message == "Incident not found." ? NotFound(response) : BadRequest(response);
     }
 
     [HttpPost("{id:guid}/detach")]

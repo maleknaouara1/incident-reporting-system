@@ -27,6 +27,8 @@ using IncidentReporting.Application.Integrations;
 using IncidentReporting.Application.Incidents.Sla;
 using IncidentReporting.Application.Incidents.Major;
 using IncidentReporting.Application.Insights;
+using IncidentReporting.Application.Copilot;
+using IncidentReporting.API.Mcp;
 using IncidentReporting.Application.Common.Settings;
 using IncidentReporting.API.Filters;
 using Microsoft.AspNetCore.RateLimiting;
@@ -146,6 +148,19 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0
             }));
 
+    // Each copilot answer is a model call (cost, latency)
+    options.AddPolicy("copilot", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                ?? httpContext.Connection.RemoteIpAddress?.ToString()
+                ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                Window = TimeSpan.FromMinutes(1),
+                PermitLimit = 20,
+                QueueLimit = 0
+            }));
+
     options.AddPolicy("auth", httpContext =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -250,6 +265,26 @@ builder.Services.AddHostedService<StormMonitorService>();
 builder.Services.AddScoped<IExternalSignalRepository, ExternalSignalRepository>();
 builder.Services.AddScoped<ExternalSignalService>();
 builder.Services.AddScoped<InsightsService>();
+
+// Engineer copilot (proposes, never acts) and MCP server for AI assistants (read-only)
+builder.Services.AddScoped<IncidentContextBuilder>();
+builder.Services.AddScoped<ICopilotModel>(provider => new LlmCopilotModel(
+    provider.GetRequiredService<AiClientFactory>().ChatClient,
+    provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiSettings>>(),
+    provider.GetRequiredService<IKnowledgeSearchService>(),
+    provider.GetRequiredService<InsightsService>(),
+    provider.GetRequiredService<ILogger<LlmCopilotModel>>()));
+builder.Services.AddScoped<CopilotService>();
+builder.Services.Configure<McpSettings>(builder.Configuration.GetSection(McpSettings.SectionName));
+var mcpEnabled = builder.Configuration.GetValue<bool>("Mcp:Enabled");
+builder.Services.AddAuthentication()
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, McpApiKeyAuthenticationHandler>(McpApiKeyAuthenticationHandler.SchemeName, null);
+builder.Services.AddAuthorization(options => options.AddPolicy("mcp", policy => policy
+    .AddAuthenticationSchemes(McpApiKeyAuthenticationHandler.SchemeName)
+    .RequireAuthenticatedUser()));
+builder.Services.AddMcpServer()
+    .WithHttpTransport(options => options.Stateless = true)
+    .WithTools<IncidentMcpTools>();
 builder.Services.Configure<EmailIntakeSettings>(builder.Configuration.GetSection(EmailIntakeSettings.SectionName));
 builder.Services.AddScoped<IEmailIncidentService, EmailIncidentService>();
 
@@ -346,5 +381,10 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+if (mcpEnabled)
+{
+    // Read-only tools for AI assistants, authenticated by the MCP key
+    app.MapMcp("/mcp").RequireAuthorization("mcp").RequireRateLimiting("integration");
+}
 
 app.Run();

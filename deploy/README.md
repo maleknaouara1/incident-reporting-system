@@ -110,6 +110,20 @@ L'API publie des **événements signés** (création, assignation, changement de
 
 Les workflows se modifient librement dans n8n (filtres, texte, Jira, GitHub…). Toute requête sans signature valide est refusée (401) ; n8n rappelle l'API avec l'en-tête `X-Integration-Key` uniquement sur `/api/integrations/*`.
 
+### Copilote des Engineers et serveur MCP (optionnel)
+
+**Copilote** (page d'un incident, Engineers et Admins) : questions en langage naturel (« cause probable ? », « que vérifier d'abord ? »). L'assistant consulte la base de connaissances, les incidents similaires et les événements externes au moyen d'outils en **lecture seule** ; il ne peut rien modifier et cite ses sources. Il faut un modèle (section « Assistant IA »). Sans modèle, les **brouillons** fonctionnent quand même :
+- **réponse au déclarant** : modèle rempli avec les vraies données, à relire, puis « Post as comment » ;
+- **post-mortem** (incident résolu) : chronologie, durée, SLA et résolution sont calculés à partir des données, jamais inventés ; le modèle rédige seulement l'analyse (cause, points forts, améliorations). À relire, puis « Save to knowledge base » (article réservé au staff, qui nourrit les suggestions).
+
+Rien n'est envoyé ni enregistré sans clic d'un humain. Un signalement qui contient des instructions destinées à l'IA est signalé et n'est jamais confié au modèle pour un brouillon.
+
+**Serveur MCP** : `MCP_ENABLED=true` et `MCP_API_KEY` (`openssl rand -hex 32`) dans `.env`. Les assistants compatibles se connectent à `https://<DOMAIN>/mcp` avec l'en-tête `Authorization: Bearer <MCP_API_KEY>`, par exemple avec Claude Code :
+```bash
+claude mcp add --transport http incidents https://<DOMAIN>/mcp --header "Authorization: Bearer <MCP_API_KEY>"
+```
+Outils fournis, tous en lecture seule : `search_incidents`, `get_incident`, `search_knowledge`, `get_trends`, `get_outside_watch`. Les données personnelles (emails, téléphones, IBAN, cartes) sont masquées et chaque appel est journalisé. La clé donne accès à tous les incidents : la traiter comme un mot de passe.
+
 ## 3. Démarrer
 
 ```bash
