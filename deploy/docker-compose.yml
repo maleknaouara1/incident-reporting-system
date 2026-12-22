@@ -82,6 +82,9 @@ services:
       Integrations__ApiKey: ${AUTOMATION_API_KEY:-}
       # Vendors / products you use: exploited vulnerabilities and outages naming them are alerted
       Insights__TechnologyWatchlist: ${TECH_WATCHLIST:-}
+      # MCP server for AI assistants (read-only, at https://DOMAIN/mcp)
+      Mcp__Enabled: ${MCP_ENABLED:-false}
+      Mcp__ApiKey: ${MCP_API_KEY:-}
     volumes:
       - attachments:/app/App_Data
     depends_on:
