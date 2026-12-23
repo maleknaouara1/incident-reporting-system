@@ -60,6 +60,9 @@ public class IntegrationEventPublisher : IN8nService
     public Task NotifyMajorIncidentAsync(IncidentDto majorIncident, int childCount, int reporterCount, CancellationToken cancellationToken = default) =>
         PublishAsync(IntegrationEventTypes.MajorIncidentDetected, majorIncident, new { wave = new { reports = childCount, reporters = reporterCount } }, cancellationToken);
 
+    public Task NotifyRegulatoryDeadlineAsync(IncidentDto incident, string step, DateTime dueAtUtc, bool overdue, CancellationToken cancellationToken = default) =>
+        PublishAsync(IntegrationEventTypes.RegulatoryDeadline, incident, new { regulatory = new { step, dueAtUtc, overdue } }, cancellationToken);
+
     public async Task NotifyExternalSignalAsync(Insights.Dtos.ExternalSignalDto signal, CancellationToken cancellationToken = default)
     {
         if (!_settings.IsEnabled)
@@ -168,5 +171,6 @@ public static class IntegrationEventTypes
     public const string IncidentSlaBreached = "incident.sla_breached";
     public const string MajorIncidentDetected = "incident.major_detected";
     public const string ExternalSignal = "external.signal";
+    public const string RegulatoryDeadline = "incident.regulatory_deadline";
     public const string Test = "test.ping";
 }

@@ -1,3 +1,4 @@
+using IncidentReporting.Application.Telemetry;
 using System.Net.Http.Headers;
 using System.Text;
 using IncidentReporting.Application.Common.Interfaces.Repositories;
@@ -85,6 +86,7 @@ public class IntegrationEventDispatcher
             if (response.IsSuccessStatusCode)
             {
                 integrationEvent.DeliveredAtUtc = now.UtcDateTime;
+                AppMetrics.EventDeliveries.Add(1, AppMetrics.Tag("result", "delivered"));
                 integrationEvent.LastError = null;
                 await _events.UpdateAsync(integrationEvent, cancellationToken);
                 return true;
@@ -105,6 +107,7 @@ public class IntegrationEventDispatcher
     private async Task FailAsync(IntegrationEvent integrationEvent, string error, DateTime now, CancellationToken cancellationToken)
     {
         integrationEvent.LastError = error;
+        AppMetrics.EventDeliveries.Add(1, AppMetrics.Tag("result", "failed"));
         if (integrationEvent.Attempts >= Math.Max(1, _settings.MaxAttempts))
         {
             integrationEvent.FailedAtUtc = now;

@@ -33,19 +33,32 @@ public class LocalFileAttachmentStorage : IAttachmentStorage
         return storageKey;
     }
 
+    public Task DeleteAsync(string storagePath, CancellationToken cancellationToken = default)
+    {
+        var fullPath = Resolve(storagePath);
+        if (File.Exists(fullPath))
+            File.Delete(fullPath);
+        return Task.CompletedTask;
+    }
+
     public async Task<Stream> OpenReadAsync(
         string storagePath,
         CancellationToken cancellationToken = default)
     {
-        var rootPath = Path.GetFullPath(_settings.StorageRoot);
+        var bytes = await File.ReadAllBytesAsync(Resolve(storagePath), cancellationToken);
+        return new MemoryStream(bytes);
+    }
+
+    // Only files directly inside the storage folder ("root-other/x" is not inside "root")
+    private string Resolve(string storagePath)
+    {
+        var rootPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_settings.StorageRoot)) + Path.DirectorySeparatorChar;
         var fullPath = Path.GetFullPath(Path.Combine(rootPath, storagePath));
 
         if (!fullPath.StartsWith(rootPath, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("Resolved attachment path escapes the storage root.");
         }
-
-        var bytes = await File.ReadAllBytesAsync(fullPath, cancellationToken);
-        return new MemoryStream(bytes);
+        return fullPath;
     }
 }

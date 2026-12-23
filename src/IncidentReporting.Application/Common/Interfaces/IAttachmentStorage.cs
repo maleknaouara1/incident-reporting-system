@@ -7,6 +7,9 @@ public interface IAttachmentStorage
         string suggestedFileName,
         CancellationToken cancellationToken = default);
 
+    // No error when the file is already gone
+    Task DeleteAsync(string storagePath, CancellationToken cancellationToken = default);
+
     Task<Stream> OpenReadAsync(
         string storagePath,
         CancellationToken cancellationToken = default);

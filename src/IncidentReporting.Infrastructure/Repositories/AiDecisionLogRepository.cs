@@ -1,3 +1,4 @@
+using IncidentReporting.Application.Telemetry;
 using IncidentReporting.Application.AI.Quality;
 using IncidentReporting.Application.Common.Interfaces.Repositories;
 using IncidentReporting.Domain.Entities;
@@ -20,6 +21,11 @@ public class AiDecisionLogRepository : IAiDecisionLogRepository
     {
         _context.AiDecisionLogs.Add(log);
         await _context.SaveChangesAsync(cancellationToken);
+
+        AppMetrics.AiDecisions.Add(1, AppMetrics.Tag("kind", log.Kind), AppMetrics.Tag("provider", log.Provider), AppMetrics.Tag("fallback", log.UsedFallback));
+        // Rules answer instantly: only model calls are timed
+        if (log.LatencyMs > 0)
+            AppMetrics.AiLatency.Record(log.LatencyMs, AppMetrics.Tag("kind", log.Kind));
     }
 
     public Task<AiDecisionLog?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>

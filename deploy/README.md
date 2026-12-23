@@ -124,6 +124,29 @@ claude mcp add --transport http incidents https://<DOMAIN>/mcp --header "Authori
 ```
 Outils fournis, tous en lecture seule : `search_incidents`, `get_incident`, `search_knowledge`, `get_trends`, `get_outside_watch`. Les données personnelles (emails, téléphones, IBAN, cartes) sont masquées et chaque appel est journalisé. La clé donne accès à tous les incidents : la traiter comme un mot de passe.
 
+### Suivi NIS2 des incidents de sécurité
+
+Sur la page d'un incident de catégorie Security, un Engineer peut le déclarer **significatif** (directive NIS2, article 23). L'application calcule alors les échéances : alerte précoce **24 h** et notification **72 h** après la prise de connaissance, rapport final **1 mois** après la notification. Elle prévient l'équipe une fois avant et une fois après chaque échéance (historique, et n8n si activé : réimporter puis publier `incident-alerts.json`), et garde la date et la référence de chaque envoi.
+
+L'application **n'envoie rien à l'autorité** : le dépôt se fait sur le portail de votre CSIRT national. Que votre organisation soit concernée, ou qu'un incident soit « significatif », reste une décision humaine à valider avec votre juriste (la transposition nationale peut ajouter des règles).
+
+### Données personnelles (RGPD)
+
+- **Export** : chacun télécharge ses données (bouton « My data ») ; un Admin peut le faire pour un utilisateur (menu Users).
+- **Effacement** (Admin, menu Users) : le compte devient « Former user », son nom et son email sont masqués partout dans les incidents, les fichiers qu'il a envoyés sont supprimés. **Irréversible** ; il faut retaper l'email du compte.
+- **Conservation** : avec `RETENTION_MONTHS=24`, les incidents résolus ou fermés depuis plus de 24 mois perdent leurs données personnelles et leurs fichiers, chaque jour. Désactivé par défaut car **irréversible** : vérifier d'abord l'effet avec l'aperçu (menu Users).
+
+Limites à connaître : les noms de personnes **sans compte**, écrits en texte libre, ne sont pas reconnus ; les articles de la base de connaissances et les messages déjà envoyés sur Slack/Teams/Telegram ne sont pas modifiés ; les sauvegardes gardent les anciennes données jusqu'à leur expiration.
+
+### Supervision avec Grafana (optionnel)
+
+L'API publie traces et métriques au format **OpenTelemetry**. Dans `.env` : `OTLP_ENDPOINT=http://monitoring:4317` et un `GRAFANA_PASSWORD`, puis :
+```bash
+docker compose --profile monitoring up -d
+ssh -L 3000:localhost:3000 utilisateur@serveur   # depuis votre poste
+```
+Ouvrir http://localhost:3000 (utilisateur `admin`), tableau « Incident Reporting » : incidents, SLA manqués, temps de réponse, erreurs, décisions de l'IA, livraisons n8n. Les métriques ne contiennent ni identifiant, ni nom, ni texte. L'image `otel-lgtm` convient à un petit serveur (prévoir ~1 Go de mémoire) ; `OTLP_ENDPOINT` accepte aussi tout autre service compatible.
+
 ## 3. Démarrer
 
 ```bash

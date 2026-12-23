@@ -32,6 +32,9 @@ public class Incident
     // Detached from a major incident by staff: never grouped automatically again
     public bool ExcludedFromStorms { get; set; }
 
+    // Personal data was masked by the retention policy
+    public DateTime? AnonymizedAtUtc { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 
     public DateTime? UpdatedAtUtc { get; set; }
