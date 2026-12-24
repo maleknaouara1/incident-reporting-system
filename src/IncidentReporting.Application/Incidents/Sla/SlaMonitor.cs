@@ -1,3 +1,4 @@
+using IncidentReporting.Application.Telemetry;
 using IncidentReporting.Application.Common.Interfaces;
 using IncidentReporting.Application.Common.Interfaces.Repositories;
 using IncidentReporting.Application.Common.Settings;
@@ -80,6 +81,8 @@ public class SlaMonitor
 
             await _incidents.UpdateAsync(incident, cancellationToken);
             breaches += found.Count;
+            foreach (var (kind, _, _) in found)
+                AppMetrics.SlaBreaches.Add(1, AppMetrics.Tag("kind", kind), AppMetrics.Tag("priority", incident.Priority));
 
             var dto = (await _incidentService.GetByIdAsync(incident.Id, cancellationToken)).Data;
             if (dto is null)

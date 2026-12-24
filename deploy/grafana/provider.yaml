@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: incident-reporting
+    type: file
+    options:
+      path: /etc/incident-reporting

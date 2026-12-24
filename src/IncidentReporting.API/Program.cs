@@ -29,6 +29,10 @@ using IncidentReporting.Application.Incidents.Major;
 using IncidentReporting.Application.Insights;
 using IncidentReporting.Application.Copilot;
 using IncidentReporting.API.Mcp;
+using IncidentReporting.API.Realtime;
+using IncidentReporting.Application.Privacy;
+using IncidentReporting.Application.Regulatory;
+using IncidentReporting.Infrastructure.Privacy;
 using IncidentReporting.Application.Common.Settings;
 using IncidentReporting.API.Filters;
 using Microsoft.AspNetCore.RateLimiting;
@@ -89,8 +93,14 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+// Live updates: every saved incident change is announced to the browsers allowed to see it
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<IIncidentChangeNotifier, SignalRIncidentNotifier>();
+builder.Services.AddScoped<IncidentChangeInterceptor>();
+builder.Services.AddDbContext<AppDbContext>((provider, options) => options
+    .UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"))
+    .AddInterceptors(provider.GetRequiredService<IncidentChangeInterceptor>()));
+builder.AddTelemetry();
 
 builder.Services.AddAuthentication(options =>
 {
@@ -99,6 +109,16 @@ builder.Services.AddAuthentication(options =>
 })
 .AddJwtBearer(options =>
 {
+    // Browsers cannot set headers on a WebSocket: the live-update hub, and only it, reads the query string
+    options.Events = new JwtBearerEvents
+    {
+        OnMessageReceived = context =>
+        {
+            if (context.Request.Path.StartsWithSegments(IncidentHub.Path) && context.Request.Query["access_token"] is { Count: > 0 } token)
+                context.Token = token;
+            return Task.CompletedTask;
+        }
+    };
     options.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuer = true,
@@ -275,6 +295,13 @@ builder.Services.AddScoped<ICopilotModel>(provider => new LlmCopilotModel(
     provider.GetRequiredService<InsightsService>(),
     provider.GetRequiredService<ILogger<LlmCopilotModel>>()));
 builder.Services.AddScoped<CopilotService>();
+
+// Compliance: NIS2 deadlines, personal data
+builder.Services.AddScoped<IRegulatoryCaseRepository, RegulatoryCaseRepository>();
+builder.Services.AddScoped<RegulatoryService>();
+builder.Services.Configure<PrivacySettings>(builder.Configuration.GetSection(PrivacySettings.SectionName));
+builder.Services.AddScoped<IPrivacyService, PrivacyService>();
+builder.Services.AddHostedService<ComplianceService>();
 builder.Services.Configure<McpSettings>(builder.Configuration.GetSection(McpSettings.SectionName));
 var mcpEnabled = builder.Configuration.GetValue<bool>("Mcp:Enabled");
 builder.Services.AddAuthentication()
@@ -381,6 +408,8 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+// The connection ends with the access token; the browser reconnects with a fresh one
+app.MapHub<IncidentHub>(IncidentHub.Path, options => options.CloseOnAuthenticationExpiration = true);
 if (mcpEnabled)
 {
     // Read-only tools for AI assistants, authenticated by the MCP key

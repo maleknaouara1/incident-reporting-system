@@ -23,6 +23,7 @@ public class AppDbContext : DbContext
     public DbSet<KnowledgeChunk> KnowledgeChunks => Set<KnowledgeChunk>();
     public DbSet<IntegrationEvent> IntegrationEvents => Set<IntegrationEvent>();
     public DbSet<ExternalSignal> ExternalSignals => Set<ExternalSignal>();
+    public DbSet<RegulatoryCase> RegulatoryCases => Set<RegulatoryCase>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

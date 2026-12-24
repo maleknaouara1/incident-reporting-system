@@ -1,3 +1,4 @@
+using IncidentReporting.Application.Telemetry;
 using IncidentReporting.Application.Common.Interfaces;
 using IncidentReporting.Application.Common.Interfaces.Repositories;
 using IncidentReporting.Application.Common.Settings;
@@ -101,6 +102,7 @@ public class StormDetector
 
             var major = await CreateMajorAsync(cluster, reporters, nowUtc, cancellationToken);
             linked += cluster.Count;
+            AppMetrics.MajorIncidents.Add(1);
 
             var assigned = await _incidentService.AutoAssignAsync(major.Id, cancellationToken);
             var dto = assigned.Data ?? (await _incidentService.GetByIdAsync(major.Id, cancellationToken)).Data;

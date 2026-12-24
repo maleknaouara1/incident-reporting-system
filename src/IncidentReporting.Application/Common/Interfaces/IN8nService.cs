@@ -29,6 +29,13 @@ public interface IN8nService
         int reporterCount,
         CancellationToken cancellationToken = default) => Task.CompletedTask;
 
+    Task NotifyRegulatoryDeadlineAsync(
+        IncidentDto incident,
+        string step,
+        DateTime dueAtUtc,
+        bool overdue,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
+
     Task NotifyExternalSignalAsync(
         Insights.Dtos.ExternalSignalDto signal,
         CancellationToken cancellationToken = default) => Task.CompletedTask;

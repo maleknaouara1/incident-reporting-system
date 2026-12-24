@@ -85,6 +85,10 @@ services:
       # MCP server for AI assistants (read-only, at https://DOMAIN/mcp)
       Mcp__Enabled: ${MCP_ENABLED:-false}
       Mcp__ApiKey: ${MCP_API_KEY:-}
+      # Data retention in months (0 = keep everything); masking cannot be undone
+      Privacy__RetentionMonths: ${RETENTION_MONTHS:-0}
+      # Traces and metrics (OTLP/gRPC), e.g. http://monitoring:4317 with the monitoring profile; empty = off
+      Telemetry__OtlpEndpoint: ${OTLP_ENDPOINT:-}
     volumes:
       - attachments:/app/App_Data
     depends_on:
@@ -135,6 +139,23 @@ services:
       - api
     restart: unless-stopped
 
+  # Grafana with metrics, traces and logs storage; only started with:
+  #   docker compose --profile monitoring up -d
+  # Never exposed to the Internet: open it through an SSH tunnel (see deploy/README.md)
+  monitoring:
+    image: grafana/otel-lgtm:0.42.0
+    profiles: ["monitoring"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - monitoring_data:/data
+      - ./grafana/provider.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/incident-reporting.yaml:ro
+      - ./grafana/incident-reporting.json:/etc/incident-reporting/incident-reporting.json:ro
+    restart: unless-stopped
+
   caddy:
     image: caddy:2.8-alpine
     ports:
@@ -158,3 +179,4 @@ volumes:
   caddy_data:
   caddy_config:
   n8n_data:
+  monitoring_data:

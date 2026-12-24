@@ -1,3 +1,4 @@
+using IncidentReporting.Application.Telemetry;
 using IncidentReporting.Application.Common.Interfaces.Repositories;
 using IncidentReporting.Application.Common.Models;
 using IncidentReporting.Application.Incidents.Dtos;
@@ -107,6 +108,7 @@ public class IncidentService : IIncidentService
         var createdIncident = await _incidentRepository.AddAsync(incident, cancellationToken);
         var dto = MapToDto(createdIncident);
 
+        AppMetrics.IncidentsCreated.Add(1, AppMetrics.Tag("category", createdIncident.Category), AppMetrics.Tag("priority", createdIncident.Priority), AppMetrics.Tag("source", createdIncident.Source));
         await LogTriageAsync(createdIncident, aiResult, cancellationToken);
         _knowledgeIndexQueue?.EnqueueIncident(createdIncident.Id);
 
