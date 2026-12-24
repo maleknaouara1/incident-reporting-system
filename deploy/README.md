@@ -1,5 +1,7 @@
 # Déploiement en production (Docker)
 
+> Première mise en ligne ? Suivez la liste pas à pas : [MISE-EN-LIGNE.md](MISE-EN-LIGNE.md). Cette page est la référence complète.
+
 Ce dossier met toute l'application en ligne sur **un seul serveur Linux**, derrière **un seul domaine en HTTPS** :
 
 ```
@@ -26,11 +28,12 @@ Internet ──HTTPS──> caddy ──> web (nginx : application Angular + rel
 ```bash
 git clone https://github.com/maleknaouara1/incident-reporting-system.git
 cd incident-reporting-system/deploy
-cp .env.example .env
-nano .env
+./setup.sh
 ```
 
-Valeurs **obligatoires** dans `.env` :
+`setup.sh` vérifie le serveur (Docker, mémoire, disque, DNS), demande le domaine et le premier compte Admin, **génère tous les secrets** et écrit `.env`, lisible par vous seul. Il refuse de remplacer un `.env` existant. Pour les options (emails, IA, n8n…), éditer ensuite `.env`.
+
+Valeurs **obligatoires** dans `.env` (remplies par `setup.sh`) :
 
 | Variable | Rôle |
 |---|---|
@@ -165,11 +168,26 @@ Puis ouvrir `https://<DOMAIN>` et se connecter avec le compte Admin. **Ensuite, 
 ## 4. Mettre à jour
 
 ```bash
-cd incident-reporting-system && git pull
-cd deploy && docker compose up -d --build
+cd incident-reporting-system/deploy
+./backup.sh
+git pull
+docker compose up -d --build
 ```
 
+Avec des options, garder les mêmes profils : `docker compose --profile automation --profile monitoring up -d --build`.
+
 L'image du site est reconstruite depuis la branche `main` du dépôt Angular sur GitHub. Les migrations de base s'appliquent automatiquement avant le redémarrage de l'API.
+
+**Revenir en arrière** si une version pose problème : `git log --oneline` pour trouver la version précédente, puis
+
+```bash
+git checkout <version>
+docker compose up -d --build
+./restore.sh backups/<sauvegarde faite avant la mise à jour>   # si la mise à jour contenait une migration
+```
+
+Le site (Angular) vient toujours de sa branche `main` : pour le figer aussi, mettre dans `.env`
+`WEB_CONTEXT=https://github.com/maleknaouara1/incident-reporting-angular.git#<version>`. Revenir ensuite sur `main` avec `git checkout main`.
 
 ## 5. Sauvegardes
 
@@ -181,15 +199,23 @@ Les données vivent dans des volumes Docker :
 | `incident-reporting_attachments` | Pièces jointes des incidents |
 | `incident-reporting_caddy_data` | Certificats HTTPS |
 
-Sauvegarde de la base (fichier `.bak` copié hors du conteneur) :
-
 ```bash
-docker compose exec db bash -c '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" \
-  -Q "BACKUP DATABASE [IncidentReportingDb] TO DISK = N'"'"'/var/opt/mssql/backup.bak'"'"' WITH INIT"'
-docker compose cp db:/var/opt/mssql/backup.bak ./backup-$(date +%F).bak
+./backup.sh                                  # base + pièces jointes dans backups/<date>
+./restore.sh backups/2026-12-24-030000       # remet les données de cette date
 ```
 
-À planifier (cron) et à copier sur une autre machine.
+- `backup.sh` fonctionne pendant que l'application tourne, vérifie le fichier produit et supprime les sauvegardes de plus de **14 jours** (`BACKUP_KEEP_DAYS=30 ./backup.sh` pour changer).
+- `restore.sh` demande une confirmation, sauvegarde d'abord les données actuelles, puis remplace **tout** et applique les migrations manquantes. L'application est coupée pendant l'opération.
+
+Chaque nuit à 3 h (`crontab -e`, en adaptant le chemin) :
+
+```
+0 3 * * * cd /home/utilisateur/incident-reporting-system/deploy && ./backup.sh >> backups.log 2>&1
+```
+
+- **Copier les sauvegardes sur une autre machine** : sur le même serveur, elles disparaissent avec lui. Depuis un autre poste : `rsync -a utilisateur@serveur:incident-reporting-system/deploy/backups/ ./backups/`.
+- Elles contiennent des **données personnelles** en clair : les garder sur un disque chiffré, et ne pas les conserver plus longtemps que nécessaire (une donnée effacée dans l'application y reste jusqu'à leur suppression).
+- **Non sauvegardés** : `.env` (en garder une copie dans un gestionnaire de mots de passe), les réglages faits dans n8n (exporter les workflows modifiés) et l'historique Grafana.
 
 ## 6. Points de sécurité
 
@@ -206,4 +232,5 @@ docker compose cp db:/var/opt/mssql/backup.bak ./backup-$(date +%F).bak
 | `migrate` en erreur | `docker compose logs migrate` : souvent un `SQL_SA_PASSWORD` invalide ou contenant `;` |
 | Pas de certificat HTTPS | Le DNS doit pointer vers le serveur et les ports 80/443 être ouverts ; voir `docker compose logs caddy` |
 | `api` redémarre en boucle | `docker compose logs api` : souvent `JWT_KEY` manquant ou trop court |
+| Erreur 502 juste après une mise à jour | Normal quelques secondes ; sinon `docker compose logs api` |
 | Emails non reçus | `SMTP_MOCK=false` ? Sinon voir les erreurs SMTP dans `docker compose logs api` |

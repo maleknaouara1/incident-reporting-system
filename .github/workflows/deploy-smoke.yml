@@ -41,24 +41,23 @@ jobs:
           ref: ${{ steps.frontend.outputs.ref }}
           path: frontend
 
-      - name: Write test .env
+      # The same script as on a real server
+      - name: Create .env with setup.sh
         working-directory: deploy
         run: |
-          cat > .env <<EOF
-          DOMAIN=localhost
-          SQL_SA_PASSWORD=Smoke-Test-$(openssl rand -hex 8)-Aa1!
-          JWT_KEY=$(openssl rand -base64 48)
-          ADMIN_EMAIL=admin@smoke.test
-          ADMIN_PASSWORD=Smoke-Admin-Pass1
-          WEB_CONTEXT=../frontend
-          OTLP_ENDPOINT=http://monitoring:4317
-          GRAFANA_PASSWORD=smoke-grafana
-          EOF
+          shellcheck -S warning ./*.sh
+          DOMAIN=localhost ACME_EMAIL=ops@smoke.test ADMIN_EMAIL=admin@smoke.test ADMIN_PASSWORD=Smoke-Admin-Pass1 ./setup.sh
+          test "$(stat -c %a .env)" = "600"
+          if ./setup.sh < /dev/null; then echo "setup.sh replaced an existing .env"; exit 1; fi
+          sed -i 's|^OTLP_ENDPOINT=.*|OTLP_ENDPOINT=http://monitoring:4317|; s|^GRAFANA_PASSWORD=.*|GRAFANA_PASSWORD=smoke-grafana|' .env
+          # Optional on a real server too
+          sed -i 's|^ACME_EMAIL=.*|ACME_EMAIL=|' .env
+          echo "WEB_CONTEXT=../frontend" >> .env
 
       - name: Build and start the stack
         working-directory: deploy
         # No --wait: the one-shot "migrate" service exits by design; the checks below poll instead
-        run: docker compose -f docker-compose.yml -f docker-compose.ci.yml --profile monitoring up -d --build db api web monitoring
+        run: docker compose -f docker-compose.yml -f docker-compose.ci.yml --profile monitoring up -d --build db api web caddy monitoring
 
       - name: Smoke checks
         run: |
@@ -92,6 +91,14 @@ jobs:
 
           echo "== Protected endpoints still require a token"
           test "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/incidents")" = "401"
+
+          echo "== HTTPS through Caddy (its own test certificate for localhost)"
+          for i in $(seq 1 15); do
+            if curl -fsSk -D https.txt https://localhost/api/health -o /dev/null; then break; fi
+            sleep 2
+          done
+          grep -qi "^strict-transport-security:" https.txt
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/)" = "308"
           echo "All smoke checks passed"
 
       - uses: actions/setup-node@v4
@@ -129,6 +136,64 @@ jobs:
           for name in http_server_request_duration_seconds_bucket ai_decisions_total; do
             echo "$names" | grep -q "\"$name\"" || { echo "missing metric $name"; exit 1; }
           done
+
+      - name: Backup and restore
+        working-directory: deploy
+        env:
+          COMPOSE_FILE: docker-compose.yml:docker-compose.ci.yml
+        run: |
+          set -euo pipefail
+          files() { docker run --rm -v incident-reporting_attachments:/data alpine:3.22 sh -c "$1"; }
+          login() { curl -s -o /dev/null -w '%{http_code}' -H "Content-Type: application/json" \
+            -d '{"email":"admin@smoke.test","password":"Smoke-Admin-Pass1"}' http://localhost:8080/api/auth/login; }
+          sql() { docker compose exec -T db bash -c "SQLCMDPASSWORD=\"\$MSSQL_SA_PASSWORD\" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -b -I -h -1 -d IncidentReportingDb -Q \"SET NOCOUNT ON; $1\"" | tr -d '[:space:]'; }
+
+          files 'echo kept > /data/smoke.txt'
+          incidents=$(sql "SELECT COUNT(*) FROM Incidents")
+          test "$incidents" -gt 0
+          ./backup.sh
+          saved=$(ls -d backups/20*)
+
+          echo "== Lose data, then restore it"
+          files 'rm /data/smoke.txt; echo new > /data/later.txt'
+          sql "UPDATE Users SET Email = 'lost-' + Email; UPDATE Incidents SET Title = 'lost'"
+          sleep 61 # sign-ins are rate-limited per minute
+          test "$(login)" = "401"
+          ./restore.sh "$saved" --yes
+
+          test "$(login)" = "200"
+          test "$(sql "SELECT COUNT(*) FROM Incidents")" = "$incidents"
+          test "$(sql "SELECT COUNT(*) FROM Incidents WHERE Title = 'lost'")" = "0"
+          files 'grep -q kept /data/smoke.txt && test ! -e /data/later.txt'
+          test "$(ls -d backups/20* | wc -l)" = "2" # the restore saved the data it replaced
+
+          echo "== Old backups are deleted, recent ones are not"
+          touch -d '20 days ago' "$saved"
+          ./backup.sh
+          test ! -e "$saved"
+          test "$(ls -d backups/20* | wc -l)" = "2"
+          test -z "$(ls -d backups/.partial.* 2> /dev/null)"
+
+      # An update recreates the API, possibly with another address: nginx must follow
+      - name: The site survives a new API address
+        working-directory: deploy
+        run: |
+          set -euo pipefail
+          address() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
+          before=$(address incident-reporting-api-1)
+          docker rm -f incident-reporting-api-1
+          # Take the free addresses, including the one just released
+          squatters=$(for i in 1 2 3 4; do docker run -d --network incident-reporting_default alpine:3.22 sleep 300; done)
+          docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d --no-deps api
+          after=$(address incident-reporting-api-1)
+          echo "API address: $before, then $after"
+          docker rm -f $squatters > /dev/null
+          test "$before" != "$after"
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/api/health 2> /dev/null | grep -q Healthy; then exit 0; fi
+            sleep 2
+          done
+          echo "nginx still uses the old address"; exit 1
 
       - uses: actions/upload-artifact@v4
         if: failure()
