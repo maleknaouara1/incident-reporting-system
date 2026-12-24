@@ -9,13 +9,23 @@ name: incident-reporting
 
 x-db-connection: &db-connection "Server=db;Database=${DB_NAME:-IncidentReportingDb};User Id=sa;Password=${SQL_SA_PASSWORD};TrustServerCertificate=True;Encrypt=True"
 
+# Docker keeps logs forever by default: cap them so they cannot fill the disk
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   db:
+    logging: *logging
     image: mcr.microsoft.com/mssql/server:2022-latest
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_PID: ${MSSQL_PID:-Express}
       MSSQL_SA_PASSWORD: ${SQL_SA_PASSWORD:?Set SQL_SA_PASSWORD in .env}
+      # By default SQL Server may take 80% of the server's memory
+      MSSQL_MEMORY_LIMIT_MB: ${SQL_MEMORY_MB:-2048}
     volumes:
       - sqldata:/var/opt/mssql
     healthcheck:
@@ -28,6 +38,7 @@ services:
 
   # Applies pending EF Core migrations, then exits
   migrate:
+    logging: *logging
     build:
       context: ..
       target: migrator
@@ -42,6 +53,7 @@ services:
     restart: "no"
 
   api:
+    logging: *logging
     build:
       context: ..
       target: api
@@ -97,6 +109,7 @@ services:
     restart: unless-stopped
 
   web:
+    logging: *logging
     build:
       # The Angular repository; override WEB_CONTEXT to build from a local checkout
       context: ${WEB_CONTEXT:-https://github.com/maleknaouara1/incident-reporting-angular.git#main}
@@ -107,6 +120,7 @@ services:
   # Workflow automation; only started with: docker compose --profile automation up -d
   # Never exposed to the Internet: open it through an SSH tunnel (see deploy/README.md)
   n8n:
+    logging: *logging
     image: n8nio/n8n:2.49.9
     profiles: ["automation"]
     environment:
@@ -143,6 +157,7 @@ services:
   #   docker compose --profile monitoring up -d
   # Never exposed to the Internet: open it through an SSH tunnel (see deploy/README.md)
   monitoring:
+    logging: *logging
     image: grafana/otel-lgtm:0.42.0
     profiles: ["monitoring"]
     environment:
@@ -157,6 +172,7 @@ services:
     restart: unless-stopped
 
   caddy:
+    logging: *logging
     image: caddy:2.8-alpine
     ports:
       - "80:80"
@@ -164,7 +180,8 @@ services:
       - "443:443/udp"
     environment:
       DOMAIN: ${DOMAIN}
-      ACME_EMAIL: ${ACME_EMAIL:-}
+      # Caddy refuses to start with an empty address
+      ACME_EMAIL: ${ACME_EMAIL:-admin@${DOMAIN}}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
