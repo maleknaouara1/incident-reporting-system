@@ -1,5 +1,10 @@
-# CI smoke test only: no Caddy/TLS, nginx published on localhost:8080.
+# CI smoke test only: nginx published on localhost:8080, and Caddy on ports that are
+# free on every runner (443 is sometimes taken there).
 services:
   web:
     ports:
       - "8080:8080"
+  caddy:
+    ports: !override
+      - "8081:80"
+      - "8443:443"

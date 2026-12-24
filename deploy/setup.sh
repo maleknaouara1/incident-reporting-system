@@ -21,6 +21,12 @@ memory_mb=$(awk '/^MemTotal/ {print int($2 / 1024)}' /proc/meminfo)
 disk_mb=$(df -Pm . | awk 'NR == 2 {print $4}')
 [ "$disk_mb" -ge 15000 ] || warn "only ${disk_mb} MB of free disk; 20 GB is recommended."
 
+if command -v ss > /dev/null; then
+  for port in 80 443; do
+    [ -z "$(ss -Hltn "sport = :$port")" ] || warn "port $port is already in use: stop the other web server first (sudo ss -ltnp shows it)."
+  done
+fi
+
 ask() { # variable, question
   [ -n "${!1:-}" ] || read -rp "$2: " "$1" || true
   [ -n "${!1:-}" ] || fail "$1 is required."

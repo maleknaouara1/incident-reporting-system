@@ -94,11 +94,11 @@ jobs:
 
           echo "== HTTPS through Caddy (its own test certificate for localhost)"
           for i in $(seq 1 15); do
-            if curl -fsSk -D https.txt https://localhost/api/health -o /dev/null; then break; fi
+            if curl -fsSk -D https.txt https://localhost:8443/api/health -o /dev/null; then break; fi
             sleep 2
           done
           grep -qi "^strict-transport-security:" https.txt
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/)" = "308"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8081/)" = "308"
           echo "All smoke checks passed"
 
       - uses: actions/setup-node@v4
