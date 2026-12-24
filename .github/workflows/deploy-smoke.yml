@@ -146,7 +146,7 @@ jobs:
           files() { docker run --rm -v incident-reporting_attachments:/data alpine:3.22 sh -c "$1"; }
           login() { curl -s -o /dev/null -w '%{http_code}' -H "Content-Type: application/json" \
             -d '{"email":"admin@smoke.test","password":"Smoke-Admin-Pass1"}' http://localhost:8080/api/auth/login; }
-          sql() { docker compose exec -T db bash -c "SQLCMDPASSWORD=\"\$MSSQL_SA_PASSWORD\" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -b -h -1 -d IncidentReportingDb -Q \"SET NOCOUNT ON; $1\"" | tr -d '[:space:]'; }
+          sql() { docker compose exec -T db bash -c "SQLCMDPASSWORD=\"\$MSSQL_SA_PASSWORD\" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -b -I -h -1 -d IncidentReportingDb -Q \"SET NOCOUNT ON; $1\"" | tr -d '[:space:]'; }
 
           files 'echo kept > /data/smoke.txt'
           incidents=$(sql "SELECT COUNT(*) FROM Incidents")
