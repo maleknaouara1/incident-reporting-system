@@ -230,6 +230,7 @@ Chaque nuit à 3 h (`crontab -e`, en adaptant le chemin) :
 | Symptôme | Piste |
 |---|---|
 | `migrate` en erreur | `docker compose logs migrate` : souvent un `SQL_SA_PASSWORD` invalide ou contenant `;` |
+| `caddy` : « address already in use » | Un autre serveur web occupe le port 80 ou 443 : `sudo ss -ltnp`, puis l'arrêter |
 | Pas de certificat HTTPS | Le DNS doit pointer vers le serveur et les ports 80/443 être ouverts ; voir `docker compose logs caddy` |
 | `api` redémarre en boucle | `docker compose logs api` : souvent `JWT_KEY` manquant ou trop court |
 | Erreur 502 juste après une mise à jour | Normal quelques secondes ; sinon `docker compose logs api` |
